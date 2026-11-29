@@ -1,5 +1,13 @@
-import { EmbedBuilder, PermissionFlagsBits, SlashCommandBuilder, type ChatInputCommandInteraction } from "discord.js";
+import {
+  ChannelType,
+  EmbedBuilder,
+  PermissionFlagsBits,
+  SlashCommandBuilder,
+  type ChatInputCommandInteraction
+} from "discord.js";
+import { eq } from "drizzle-orm";
 import { getDb, guildSettings } from "@1964/database";
+import { ticketPanelMessage } from "../components/ticket-ui";
 
 export const commandDefinitions = [
   new SlashCommandBuilder().setName("ping").setDescription("Check whether 1964 is responding."),
@@ -15,7 +23,12 @@ export const commandDefinitions = [
       {name:"Tickets",value:"ticketsEnabled"},
       {name:"AI assistant",value:"aiEnabled"}
     ))
-    .addBooleanOption(option => option.setName("enabled").setDescription("Turn the feature on or off").setRequired(true))
+    .addBooleanOption(option => option.setName("enabled").setDescription("Turn the feature on or off").setRequired(true)),
+  new SlashCommandBuilder()
+    .setName("ticket-panel")
+    .setDescription("Publish the member support ticket panel.")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addChannelOption(option => option.setName("channel").setDescription("Text channel for the panel").setRequired(false).addChannelTypes(ChannelType.GuildText))
 ].map(command => command.toJSON());
 
 type FeatureKey = "xpEnabled" | "economyEnabled" | "automodEnabled" | "ticketsEnabled" | "aiEnabled";
@@ -27,10 +40,6 @@ async function setFeature(interaction: ChatInputCommandInteraction): Promise<voi
   }
   const name = interaction.options.getString("name", true) as FeatureKey;
   const enabled = interaction.options.getBoolean("enabled", true);
-  const values: Record<FeatureKey, boolean> = {
-    xpEnabled: false, economyEnabled: false, automodEnabled: false, ticketsEnabled: false, aiEnabled: false
-  };
-  values[name] = enabled;
   const db = getDb();
   await db.insert(guildSettings).values({guildId:interaction.guildId,[name]:enabled,updatedAt:new Date()})
     .onConflictDoUpdate({target:guildSettings.guildId,set:{[name]:enabled,updatedAt:new Date()}});
@@ -40,14 +49,34 @@ async function setFeature(interaction: ChatInputCommandInteraction): Promise<voi
   await interaction.reply({content:`${labels[name]} has been **${enabled ? "enabled" : "disabled"}** for this server.`,ephemeral:true});
 }
 
+async function publishTicketPanel(interaction: ChatInputCommandInteraction): Promise<void> {
+  if (!interaction.guildId) {
+    await interaction.reply({content:"Use this command inside a server.",ephemeral:true});
+    return;
+  }
+  const [config] = await getDb().select().from(guildSettings)
+    .where(eq(guildSettings.guildId, interaction.guildId)).limit(1);
+  if (!config?.ticketsEnabled) {
+    await interaction.reply({content:"Enable Tickets in the 1964 dashboard first.",ephemeral:true});
+    return;
+  }
+  const channel = interaction.options.getChannel("channel") ?? interaction.channel;
+  if (!channel?.isTextBased() || !("send" in channel)) {
+    await interaction.reply({content:"Choose a text channel for the ticket panel.",ephemeral:true});
+    return;
+  }
+  await channel.send(ticketPanelMessage());
+  await interaction.reply({content:`Ticket panel published in <#${channel.id}>.`,ephemeral:true});
+}
+
 const handlers: Record<string,(interaction:ChatInputCommandInteraction)=>Promise<void>> = {
   async ping(interaction) {
     await interaction.reply({content:`Pong! Gateway latency: ${Math.max(0,Math.round(interaction.client.ws.ping))} ms.`,ephemeral:true});
   },
   async about(interaction) {
     const embed = new EmbedBuilder().setColor(0x8b5cf6).setTitle("1964")
-      .setDescription("A multi-purpose Discord bot for moderation, economy, XP, tickets, and AI.")
-      .addFields({name:"Architecture",value:"Persistent Gateway worker + Neon PostgreSQL",inline:true},{name:"Release",value:"Foundation",inline:true})
+      .setDescription("A Discord administration platform for moderation, server tools, welcome flows, tickets, and custom commands.")
+      .addFields({name:"Architecture",value:"Discord Gateway + Neon PostgreSQL",inline:true},{name:"Release",value:"Admin foundation",inline:true})
       .setFooter({text:"1964 • Built for your community"});
     await interaction.reply({embeds:[embed],ephemeral:true});
   },
@@ -66,7 +95,8 @@ const handlers: Record<string,(interaction:ChatInputCommandInteraction)=>Promise
       );
     await interaction.reply({embeds:[embed],ephemeral:true});
   },
-  setFeature
+  setFeature,
+  "ticket-panel": publishTicketPanel
 };
 
 export async function handleCommand(interaction: ChatInputCommandInteraction): Promise<void> {
