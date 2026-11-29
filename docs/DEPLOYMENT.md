@@ -27,11 +27,13 @@ The Discord Gateway process runs as a Free Web Service because Render Free does 
 - MCP path: `/mcp` (remote Streamable HTTP; bearer credentials are looked up in Neon)
 - Environment: `DISCORD_TOKEN`, `DISCORD_CLIENT_ID`, `DATABASE_URL`
 - Optional privileged-intent flags: `ENABLE_GUILD_MEMBERS_INTENT`, `ENABLE_MESSAGE_CONTENT_INTENT`
+- Optional owner AI: `BOT_OWNER_IDS` (comma-separated Discord user IDs), `AI_API_KEY` (or `OPENAI_API_KEY`), `AI_BASE_URL`, `AI_MODEL`, `AI_AGENT_PREFIX`
 
 Community automation dependencies:
-- Enable **Server Members Intent** in Discord Developer Portal and set `ENABLE_GUILD_MEMBERS_INTENT=true` in Render for join/leave events, auto-roles and full member listing.
-- Enable **Message Content Intent** in Discord Developer Portal and set `ENABLE_MESSAGE_CONTENT_INTENT=true` in Render for keyword auto-replies, blocked-term AutoMod and custom prefix commands.
+- Enable **Server Members Intent** in Discord Developer Portal and set `ENABLE_GUILD_MEMBERS_INTENT=true` in Render for join/leave events, join auto-roles, the Unverified-to-Member verification workflow and full member listing.
+- Enable **Message Content Intent** in Discord Developer Portal and set `ENABLE_MESSAGE_CONTENT_INTENT=true` in Render for keyword auto-replies, custom prefix commands, advanced AutoMod/trap-channel checks and member/owner AI message entry points.
 - Keep these flags false until the corresponding privileged intents have been enabled in Discord Developer Portal; otherwise Discord may close the Gateway connection.
+- Optional AI configuration: set `BOT_OWNER_IDS` to a comma-separated allow-list of Discord user IDs. Set `AI_API_KEY`, `AI_BASE_URL` and `AI_MODEL` for OpenAI-compatible chat completions. The default base URL is OpenAI and may incur provider charges. A local compatible endpoint can be used instead. Set `AI_AGENT_PREFIX` to change the owner's default `!` prefix. Without these settings the AI agent stays inactive and non-AI bot features continue to run.
 - Optional MCP Host allow-list: `DISCORD_MCP_HTTP_ALLOWED_HOSTS` (comma-separated hostnames; Render's external hostname is allowed by default)
 - Optional MCP Origin allow-list: `DISCORD_MCP_HTTP_ALLOWED_ORIGINS` (comma-separated full origins for remote web-based MCP clients; localhost desktop clients are allowed by default)
 
