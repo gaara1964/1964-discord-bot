@@ -7,7 +7,7 @@ import {
   type OverwriteResolvable
 } from "discord.js";
 import { and, eq } from "drizzle-orm";
-import { getDb, guildSettings, tickets } from "@1964/database";
+import { getDb, guildSettings, tickets, ticketCategories, rolePanels } from "@1964/database";
 import { ticketCloseRow } from "../components/ticket-ui";
 
 type TicketSettings = {
@@ -15,23 +15,53 @@ type TicketSettings = {
   ticketCategoryId?: string | null;
 };
 
+const SELF_ASSIGN_BLOCKED_PERMISSIONS = [
+  PermissionFlagsBits.Administrator,
+  PermissionFlagsBits.ManageGuild,
+  PermissionFlagsBits.ManageRoles,
+  PermissionFlagsBits.ManageChannels,
+  PermissionFlagsBits.ManageWebhooks,
+  PermissionFlagsBits.ManageMessages,
+  PermissionFlagsBits.ManageThreads,
+  PermissionFlagsBits.ModerateMembers,
+  PermissionFlagsBits.KickMembers,
+  PermissionFlagsBits.BanMembers,
+  PermissionFlagsBits.MentionEveryone
+];
+
 export function registerTicketInteractions(client: Client): void {
   client.on(Events.InteractionCreate, async interaction => {
     if (!interaction.isButton()) return;
-    if (interaction.customId !== "1964:ticket:create" && interaction.customId !== "1964:ticket:close") return;
+    const isTicketButton =
+      interaction.customId === "1964:ticket:create" ||
+      interaction.customId === "1964:ticket:close" ||
+      interaction.customId.startsWith("1964:ticket:open:");
+    const isRolePanelButton = interaction.customId.startsWith("1964:role-panel:");
+    if (!isTicketButton && !isRolePanelButton) return;
+
     try {
       if (!interaction.guild) {
-        await interaction.reply({ content: "Tickets can only be used inside a server.", ephemeral: true });
+        await interaction.reply({ content: "This button can only be used inside a server.", ephemeral: true });
         return;
       }
-      if (interaction.customId === "1964:ticket:create") {
-        await openTicket(interaction);
-      } else {
+      if (isRolePanelButton) {
+        await toggleSelfRole(interaction);
+        return;
+      }
+      if (interaction.customId === "1964:ticket:close") {
         await closeTicket(interaction);
+      } else {
+        const categoryId = interaction.customId.startsWith("1964:ticket:open:")
+          ? interaction.customId.slice("1964:ticket:open:".length)
+          : null;
+        await openTicket(interaction, categoryId);
       }
     } catch (error) {
-      console.error("[tickets] button interaction failed", error);
-      const response = { content: "The ticket operation failed. Check the bot's channel permissions and try again.", ephemeral: true };
+      console.error("[community-buttons] interaction failed", error);
+      const response = {
+        content: "That action could not be completed. Check the bot's permissions and try again.",
+        ephemeral: true
+      };
       if (interaction.replied || interaction.deferred) await interaction.followUp(response).catch(() => undefined);
       else await interaction.reply(response).catch(() => undefined);
     }
@@ -44,11 +74,24 @@ async function getTicketConfig(guildId: string) {
   return config;
 }
 
-async function openTicket(interaction: ButtonInteraction): Promise<void> {
+async function openTicket(interaction: ButtonInteraction, categoryId: string | null): Promise<void> {
   const guild = interaction.guild!;
   const config = await getTicketConfig(guild.id);
   if (!config?.ticketsEnabled) {
     await interaction.reply({ content: "The ticket system is not enabled for this server.", ephemeral: true });
+    return;
+  }
+
+  const category = categoryId
+    ? (await getDb().select().from(ticketCategories).where(and(
+        eq(ticketCategories.id, categoryId),
+        eq(ticketCategories.guildId, guild.id),
+        eq(ticketCategories.enabled, true)
+      )).limit(1))[0]
+    : undefined;
+
+  if (categoryId && !category) {
+    await interaction.reply({ content: "That support category is no longer available. Ask a server administrator to republish the ticket panel.", ephemeral: true });
     return;
   }
 
@@ -65,6 +108,9 @@ async function openTicket(interaction: ButtonInteraction): Promise<void> {
 
   await interaction.deferReply({ ephemeral: true });
   const settings = (config.settings ?? {}) as TicketSettings;
+  const supportRoleId = category?.supportRoleId || settings.ticketSupportRoleId || null;
+  const parentCategoryId = category?.categoryChannelId || settings.ticketCategoryId || undefined;
+
   const permissionOverwrites: OverwriteResolvable[] = [
     { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
     {
@@ -86,9 +132,9 @@ async function openTicket(interaction: ButtonInteraction): Promise<void> {
       ]
     }
   ];
-  if (settings.ticketSupportRoleId) {
+  if (supportRoleId) {
     permissionOverwrites.push({
-      id: settings.ticketSupportRoleId,
+      id: supportRoleId,
       allow: [
         PermissionFlagsBits.ViewChannel,
         PermissionFlagsBits.SendMessages,
@@ -97,27 +143,50 @@ async function openTicket(interaction: ButtonInteraction): Promise<void> {
     });
   }
 
-  const safeName = interaction.user.username.toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 40) || "member";
+  const categorySlug = (category?.name || "support").toLowerCase()
+    .replace(/[^a-z0-9-]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "support";
+  const userSlug = interaction.user.username.toLowerCase()
+    .replace(/[^a-z0-9-]/g, "-").replace(/-+/g, "-").slice(0, 24) || "member";
   const channel = await guild.channels.create({
-    name: `ticket-${safeName}`,
+    name: `ticket-${categorySlug}-${userSlug}`.slice(0, 95),
     type: ChannelType.GuildText,
-    parent: settings.ticketCategoryId || undefined,
+    parent: parentCategoryId,
     permissionOverwrites,
     reason: `Support ticket opened by ${interaction.user.tag}`
   });
 
-  await getDb().insert(tickets).values({
+  const [ticket] = await getDb().insert(tickets).values({
     guildId: guild.id,
     channelId: channel.id,
     ownerUserId: interaction.user.id,
+    categoryId: category?.id ?? null,
     status: "open",
-    subject: "Member support"
-  });
+    subject: category?.name || "Member support"
+  }).returning({ id: tickets.id });
 
+  const welcomeMessage = category?.description?.trim()
+    ? category.description.slice(0, 1500)
+    : "Please describe your question or issue. A staff member will reply here as soon as possible.";
   await channel.send({
-    content: `Welcome <@${interaction.user.id}>. Please describe the issue and a staff member will respond.`,
+    content: [
+      `Welcome <@${interaction.user.id}>.`,
+      category ? `**Department:** ${category.name}` : "",
+      supportRoleId ? `<@&${supportRoleId}> a new ticket needs attention.` : "The support team has been notified.",
+      welcomeMessage,
+      `Ticket reference: \`${ticket.id.slice(0, 8).toUpperCase()}\``
+    ].filter(Boolean).join("\n\n"),
     components: ticketCloseRow(),
-    allowedMentions: { users: [interaction.user.id] }
+    allowedMentions: {
+      users: [interaction.user.id],
+      roles: supportRoleId ? [supportRoleId] : []
+    }
+  });
+  await getDb().insert((await import("@1964/database")).auditLogs).values({
+    guildId: guild.id,
+    actorUserId: interaction.user.id,
+    action: "ticket.created",
+    targetId: channel.id,
+    metadata: { ticketId: ticket.id, categoryId: category?.id ?? null }
   });
   await interaction.editReply({ content: `Your private ticket is ready: <#${channel.id}>` });
 }
@@ -126,6 +195,48 @@ function clientUserId(interaction: ButtonInteraction): string {
   const id = interaction.client.user?.id;
   if (!id) throw new Error("Bot client is not ready.");
   return id;
+}
+
+async function toggleSelfRole(interaction: ButtonInteraction): Promise<void> {
+  const parts = interaction.customId.split(":");
+  const panelId = parts[2] || "";
+  const roleId = parts[3] || "";
+  const guild = interaction.guild!;
+  const [panel] = await getDb().select().from(rolePanels).where(and(
+    eq(rolePanels.id, panelId),
+    eq(rolePanels.guildId, guild.id),
+    eq(rolePanels.enabled, true)
+  )).limit(1);
+  if (!panel) {
+    await interaction.reply({ content: "This role menu is no longer active.", ephemeral: true });
+    return;
+  }
+
+  const options = Array.isArray(panel.options) ? panel.options as Array<{roleId?:string;label?:string}> : [];
+  if (!options.some(option => option.roleId === roleId)) {
+    await interaction.reply({ content: "That role is not part of this role menu.", ephemeral: true });
+    return;
+  }
+
+  await interaction.deferReply({ ephemeral: true });
+  const role = await guild.roles.fetch(roleId).catch(() => null);
+  if (!role || role.id === guild.id || role.managed || !role.editable) {
+    await interaction.editReply("That role can no longer be self-assigned. Contact a server administrator.");
+    return;
+  }
+  if (role.permissions.any(SELF_ASSIGN_BLOCKED_PERMISSIONS)) {
+    await interaction.editReply("This role has staff-level permissions and cannot be self-assigned.");
+    return;
+  }
+
+  const member = await guild.members.fetch(interaction.user.id);
+  if (member.roles.cache.has(role.id)) {
+    await member.roles.remove(role, "Self-service role button");
+    await interaction.editReply(`Removed **${role.name}** from your roles.`);
+  } else {
+    await member.roles.add(role, "Self-service role button");
+    await interaction.editReply(`Added **${role.name}** to your roles.`);
+  }
 }
 
 async function closeTicket(interaction: ButtonInteraction): Promise<void> {
@@ -143,10 +254,17 @@ async function closeTicket(interaction: ButtonInteraction): Promise<void> {
 
   const config = await getTicketConfig(guild.id);
   const settings = (config?.settings ?? {}) as TicketSettings;
+  const category = ticket.categoryId
+    ? (await getDb().select().from(ticketCategories).where(and(
+        eq(ticketCategories.id, ticket.categoryId),
+        eq(ticketCategories.guildId, guild.id)
+      )).limit(1))[0]
+    : undefined;
+  const supportRoleId = category?.supportRoleId || settings.ticketSupportRoleId;
   const member = await guild.members.fetch(interaction.user.id);
   const isOwner = ticket.ownerUserId === interaction.user.id;
   const isManager = member.permissions.has(PermissionFlagsBits.ManageChannels);
-  const isSupport = Boolean(settings.ticketSupportRoleId && member.roles.cache.has(settings.ticketSupportRoleId));
+  const isSupport = Boolean(supportRoleId && member.roles.cache.has(supportRoleId));
   if (!isOwner && !isManager && !isSupport) {
     await interaction.reply({ content: "Only the ticket owner or support staff can close this ticket.", ephemeral: true });
     return;
@@ -163,5 +281,5 @@ async function closeTicket(interaction: ButtonInteraction): Promise<void> {
   }
   await getDb().update(tickets).set({ status: "closed", closedAt: new Date() })
     .where(eq(tickets.id, ticket.id));
-  await interaction.editReply({ content: `Ticket closed by <@${interaction.user.id}>. This channel is now read-only.` });
+  await interaction.editReply(`Ticket closed by <@${interaction.user.id}>. This channel is now read-only.`);
 }
