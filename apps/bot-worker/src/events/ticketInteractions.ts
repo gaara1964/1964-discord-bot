@@ -163,5 +163,5 @@ async function closeTicket(interaction: ButtonInteraction): Promise<void> {
   }
   await getDb().update(tickets).set({ status: "closed", closedAt: new Date() })
     .where(eq(tickets.id, ticket.id));
-  await interaction.editReply({ content: `Ticket closed by <@ ${interaction.user.id}>. This channel is now read-only.` });
+  await interaction.editReply({ content: `Ticket closed by <@${interaction.user.id}>. This channel is now read-only.` });
 }
