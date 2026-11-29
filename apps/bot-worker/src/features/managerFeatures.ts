@@ -308,19 +308,34 @@ async function setupServer(interaction: ChatInputCommandInteraction) {
     welcomeChannelId: created["announcements"], logChannelId: created["mod-logs"]
   });
   const defaults = [
-    ["General Support", "🎫", "General server or account help"],
-    ["Purchase Help", "🛒", "Orders, delivery, or product questions"],
-    ["Report Issue", "🚨", "Report users, scams, or server issues"],
-    ["Business", "🤝", "Partnerships and business requests"]
+    { key: "support", name: "Support", emoji: "🎫", description: "General server or account help", questions: ["What do you need help with?", "Share any proof, links or screenshots if needed."], priority: "normal" },
+    { key: "purchase", name: "Purchase Help", emoji: "🛒", description: "Buying, delivery or product questions", questions: ["Which product are you asking about?", "Do you already have an order ID?"], priority: "high" },
+    { key: "report", name: "Report Issue", emoji: "🚨", description: "Report a user, scam, bug or rule break", questions: ["Who or what are you reporting?", "What happened? Include proof if possible."], priority: "urgent" },
+    { key: "business", name: "Business", emoji: "🤝", description: "Partnerships, bulk orders or business requests", questions: ["What business request do you have?", "What is the best way for staff to follow up?"], priority: "normal" }
   ];
-  for (const [name, emoji, description] of defaults) {
+  const ticketKeys = (settings.ticketOptionKeys && typeof settings.ticketOptionKeys === "object" ? settings.ticketOptionKeys : {}) as Record<string, string>;
+  const ticketQuestions = (settings.ticketQuestions && typeof settings.ticketQuestions === "object" ? settings.ticketQuestions : {}) as TicketQuestionMap;
+  const ticketPriorities = (settings.ticketPriorities && typeof settings.ticketPriorities === "object" ? settings.ticketPriorities : {}) as Record<string, string>;
+  for (const option of defaults) {
     const [exists] = await getDb().select().from(ticketCategories).where(and(
-      eq(ticketCategories.guildId, guild.id), eq(ticketCategories.name, name)
+      eq(ticketCategories.guildId, guild.id), eq(ticketCategories.name, option.name)
     )).limit(1);
-    if (!exists) await getDb().insert(ticketCategories).values({
-      guildId: guild.id, name, emoji, description, categoryChannelId: ticketCategory.id, supportRoleId: support.id
-    });
+    let categoryId = exists?.id;
+    if (!exists) {
+      const [createdCategory] = await getDb().insert(ticketCategories).values({
+        guildId: guild.id, name: option.name, emoji: option.emoji, description: option.description,
+        categoryChannelId: ticketCategory.id, supportRoleId: support.id, enabled: true
+      }).returning({ id: ticketCategories.id });
+      categoryId = createdCategory.id;
+    }
+    ticketKeys[option.key] = categoryId;
+    if (!ticketQuestions[option.key]) ticketQuestions[option.key] = option.questions;
+    if (!ticketPriorities[option.key]) ticketPriorities[option.key] = option.priority;
   }
+  settings.ticketOptionKeys = ticketKeys;
+  settings.ticketQuestions = ticketQuestions;
+  settings.ticketPriorities = ticketPriorities;
+  await saveSettings(guild.id, settings, { ticketsEnabled: true, automodEnabled: true });
   const panel = await guild.channels.fetch(created["ticket-panel"]);
   if (panel?.isTextBased() && "send" in panel) {
     const payload = await ticketSelectPayload(guild.id);
