@@ -1,5 +1,5 @@
 import { Events, type Client, type Message, type TextChannel } from "discord.js";
-import { getDb, guildSettings } from "@1964/database";
+import { getDb, guildSettings, customCommands } from "@1964/database";
 import { eq, sql } from "drizzle-orm";
 
 type GuildConfig = { blockedTerms?: string[]; xpPerMessage?: number };
@@ -29,6 +29,24 @@ export function registerMessageCreate(client: Client): void {
             }
           }
           return;
+        }
+      }
+
+      if (message.content && config.prefix && message.content.startsWith(config.prefix)) {
+        const input = message.content.slice(config.prefix.length).trim();
+        const name = input.split(/\s+/, 1)[0]?.toLowerCase() || "";
+        if (name) {
+          const [command] = await db.select().from(customCommands).where(
+            sql`guild_id = ${message.guildId} AND name = ${name} AND enabled = true`
+          ).limit(1);
+          if (command) {
+            const response = command.response
+              .replaceAll("{user}", message.author.username)
+              .replaceAll("{mention}", `<@${message.author.id}>`)
+              .replaceAll("{server}", message.guild.name)
+              .slice(0, 1900);
+            await message.reply({ content: response, allowedMentions: { parse: [] } });
+          }
         }
       }
 
