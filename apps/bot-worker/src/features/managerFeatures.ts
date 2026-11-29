@@ -238,6 +238,41 @@ function buildRoleComponents(guild: NonNullable<ChatInputCommandInteraction["gui
   return rows;
 }
 
+async function publishRolePanel(
+  guild: NonNullable<ChatInputCommandInteraction["guild"]>,
+  requestedChannelId?: string
+): Promise<string> {
+  const settings = await getSettings(guild.id);
+  const channelId = requestedChannelId ||
+    (typeof settings.rolePanelChannelId === "string" ? settings.rolePanelChannelId : "");
+  const channel = channelId ? await guild.channels.fetch(channelId).catch(() => null) : null;
+  if (!channel?.isTextBased() || !("send" in channel)) throw new Error("Role panel channel is unavailable.");
+  const categories = Array.isArray(settings.selfRoleCategories) ? settings.selfRoleCategories as SelfRoleCategory[] : [];
+  const components = buildRoleComponents(guild, categories);
+  const payload = {
+    embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle("Verify and choose your roles")
+      .setDescription("Press Verify Me to unlock member channels, then choose notification, gaming, and region roles.")
+      .setFooter({ text: "1964 • Self-service roles" })],
+    components
+  };
+  const oldMessageId = typeof settings.rolePanelMessageId === "string" && settings.rolePanelChannelId === channel.id
+    ? settings.rolePanelMessageId : "";
+  let post = oldMessageId ? await channel.messages.fetch(oldMessageId).catch(() => null) : null;
+  if (post) await post.edit(payload);
+  else post = await (channel as TextChannel).send(payload);
+  settings.rolePanelChannelId = channel.id;
+  settings.rolePanelMessageId = post.id;
+  await saveSettings(guild.id, settings);
+  return channel.id;
+}
+
+async function refreshRolePanel(guild: NonNullable<ChatInputCommandInteraction["guild"]>): Promise<void> {
+  const settings = await getSettings(guild.id);
+  const channelId = typeof settings.rolePanelChannelId === "string" ? settings.rolePanelChannelId : "";
+  if (!channelId) return;
+  await publishRolePanel(guild, channelId).catch(error => console.warn("[role-panel] refresh failed", error instanceof Error ? error.message : "unknown"));
+}
+
 async function refreshTicketPanel(guild: NonNullable<ChatInputCommandInteraction["guild"]>): Promise<void> {
   const settings = await getSettings(guild.id);
   const channelId = typeof settings.ticketPanelChannelId === "string" ? settings.ticketPanelChannelId : "";
@@ -348,12 +383,14 @@ async function setupServer(interaction: ChatInputCommandInteraction) {
   const roleChannel = await guild.channels.fetch(created["roles"]);
   if (roleChannel?.isTextBased() && "send" in roleChannel) {
     const components = buildRoleComponents(guild, settings.selfRoleCategories as SelfRoleCategory[]);
-    await roleChannel.send({
+    const rolePost = await roleChannel.send({
       embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle("Verify and choose your roles")
         .setDescription("Press Verify Me to unlock the member channels. You can also choose notification, gaming, and region roles.")
         .setFooter({ text: "1964 • Self-service roles" })],
       components
     });
+    settings.rolePanelChannelId = roleChannel.id;
+    settings.rolePanelMessageId = rolePost.id;
   }
   const knowledgeChannel = await guild.channels.fetch(created["bot-knowledge"]);
   if (knowledgeChannel?.isTextBased() && "send" in knowledgeChannel) {
@@ -570,12 +607,14 @@ export async function handleManagerCommand(interaction: ChatInputCommandInteract
         else categories.push({ key, label, placeholder, roleIds: [] });
         settings.selfRoleCategories = categories;
         await saveSettings(guild.id, settings);
+        await refreshRolePanel(guild);
         await interaction.reply({ content: "Self-role category saved.", ephemeral: true });
         return true;
       }
       if (name === "selfrole_category_remove") {
         settings.selfRoleCategories = categories.filter(c => c.key !== key);
         await saveSettings(guild.id, settings);
+        await refreshRolePanel(guild);
         await interaction.reply({ content: "Category removed. Existing user roles were not changed.", ephemeral: true });
         return true;
       }
@@ -591,6 +630,7 @@ export async function handleManagerCommand(interaction: ChatInputCommandInteract
       } else category.roleIds = category.roleIds.filter(id => id !== role.id);
       settings.selfRoleCategories = categories;
       await saveSettings(guild.id, settings);
+      await refreshRolePanel(guild);
       await interaction.reply({ content: "Self-role menu updated for **" + category.label + "**.", ephemeral: true });
       return true;
     }
@@ -603,12 +643,7 @@ export async function handleManagerCommand(interaction: ChatInputCommandInteract
       if (options.length < 2 || !channel?.isTextBased() || !("send" in channel)) {
         await interaction.reply({ content: "Create role categories and add valid roles before publishing.", ephemeral: true }); return true;
       }
-      await (channel as TextChannel).send({
-        embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle("Verify and choose your roles")
-          .setDescription("Press Verify Me to unlock member channels, then choose notification, gaming, and region roles.")
-          .setFooter({ text: "1964 • Self-service roles" })],
-        components: options
-      });
+      await publishRolePanel(guild, channel.id);
       await interaction.reply({ content: "Role menus published in <#" + channel.id + ">.", ephemeral: true });
       return true;
     }
