@@ -25,10 +25,13 @@ type McpConnection = {
   createdAt: string; lastUsedAt: string | null; expiresAt: string | null; revokedAt: string | null;
 };
 type McpSecret = { endpoint: string; token: string; authorization: string };
+type TicketCategory = { id: string; name: string; categoryChannelId: string | null; supportRoleId: string | null; description: string; emoji: string; enabled: boolean };
+type RolePanel = { id: string; channelId: string; messageId: string | null; title: string; description: string; options: Array<{roleId:string;label:string;emoji?:string|null}>; enabled: boolean };
+type AutoResponse = { id: string; trigger: string; matchType: string; response: string; cooldownSeconds: number; enabled: boolean };
 
 const nav = [
   ["overview","Overview","◫"],["moderation","Moderation","⚒"],["server","Server tools","◈"],
-  ["welcome","Welcome & AutoMod","✳"],["tickets","Tickets & support","▤"],["commands","Custom commands","⌘"],["audit","Audit log","≡"],["modules","Modules","◉"],["mcp","AI / MCP access","⟡"]
+  ["welcome","Welcome & AutoMod","✳"],["tickets","Tickets & support","▤"],["server","Server tools","◈"],["commands","Custom commands","⌘"],["audit","Audit log","≡"],["modules","Modules","◉"],["mcp","AI / MCP access","⟡"]
 ] as const;
 type Tab = typeof nav[number][0];
 
@@ -45,6 +48,27 @@ export function GuildControlPanel({guildId,guildName,guildIcon}:{guildId:string;
   const [mcpProfile,setMcpProfile]=useState<"read"|"admin">("read");
   const [mcpAllowDestructive,setMcpAllowDestructive]=useState(false);
   const [mcpSecret,setMcpSecret]=useState<McpSecret|null>(null);
+  const [ticketCategories,setTicketCategories]=useState<TicketCategory[]>([]);
+  const [rolePanels,setRolePanels]=useState<RolePanel[]>([]);
+  const [autoResponses,setAutoResponses]=useState<AutoResponse[]>([]);
+  const [newTicketCategoryName,setNewTicketCategoryName]=useState("");
+  const [newTicketCategoryChannelId,setNewTicketCategoryChannelId]=useState("");
+  const [newTicketCategorySupportRoleId,setNewTicketCategorySupportRoleId]=useState("");
+  const [newTicketCategoryEmoji,setNewTicketCategoryEmoji]=useState("🎫");
+  const [newTicketCategoryDescription,setNewTicketCategoryDescription]=useState("");
+  const [rolePanelTitle,setRolePanelTitle]=useState("Choose your roles");
+  const [rolePanelDescription,setRolePanelDescription]=useState("Press a button to add or remove a role.");
+  const [rolePanelChannelId,setRolePanelChannelId]=useState("");
+  const [rolePanelOptionsText,setRolePanelOptionsText]=useState("");
+  const [autoRoleIdsText,setAutoRoleIdsText]=useState("");
+  const [welcomeMessage,setWelcomeMessage]=useState("");
+  const [goodbyeMessage,setGoodbyeMessage]=useState("");
+  const [rulesText,setRulesText]=useState("");
+  const [suggestionChannelId,setSuggestionChannelId]=useState("");
+  const [autoTrigger,setAutoTrigger]=useState("");
+  const [autoMatchType,setAutoMatchType]=useState("contains");
+  const [autoReplyText,setAutoReplyText]=useState("");
+  const [autoCooldown,setAutoCooldown]=useState("30");
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState("");
@@ -88,20 +112,29 @@ export function GuildControlPanel({guildId,guildName,guildIcon}:{guildId:string;
       // Verify Discord server access first. This response refreshes the
       // short-lived encrypted-session cache before the other API requests run.
       const s=await api(`/api/guilds/${guildId}/settings`);
-      const [c,m,t,audit,mcp]=await Promise.all([
+      const [c,m,t,audit,mcp,categories,roles,replies]=await Promise.all([
         api(`/api/guilds/${guildId}/custom-commands`),
         api(`/api/guilds/${guildId}/moderation`),
         api(`/api/guilds/${guildId}/tickets`),
         api(`/api/guilds/${guildId}/audit-logs`),
-        api(`/api/guilds/${guildId}/mcp-connections`)
+        api(`/api/guilds/${guildId}/mcp-connections`),
+        api(`/api/guilds/${guildId}/ticket-categories`),
+        api(`/api/guilds/${guildId}/role-panels`),
+        api(`/api/guilds/${guildId}/auto-responses`)
       ]);
       const next=s.settings as GuildSettings;
       setSettings(next);setCommands(c.commands);setCases(m.cases);setTickets(t.tickets);setAuditLogs(audit.logs);
       setMcpConnections(mcp.connections);setMcpEndpoint(mcp.endpoint);
+      setTicketCategories(categories.categories);setRolePanels(roles.panels);setAutoResponses(replies.responses);
       setBlockedTerms(((next.settings?.blockedTerms as string[]|undefined)||[]).join("\n"));
       setSupportRoleId(String(next.settings?.ticketSupportRoleId||""));
       setTicketCategoryId(String(next.settings?.ticketCategoryId||""));
       setTicketPanelChannelId(String(next.settings?.ticketPanelChannelId||""));
+      setAutoRoleIdsText(((next.settings?.autoRoleIds as string[]|undefined)||[]).join("\n"));
+      setWelcomeMessage(String(next.settings?.welcomeMessage||""));
+      setGoodbyeMessage(String(next.settings?.goodbyeMessage||""));
+      setRulesText(String(next.settings?.rulesText||""));
+      setSuggestionChannelId(String(next.settings?.suggestionChannelId||""));
     } catch(e) { setError(e instanceof Error?e.message:"Could not load server data."); }
     finally { setLoading(false); }
   },[api,guildId]);
@@ -148,9 +181,89 @@ export function GuildControlPanel({guildId,guildName,guildIcon}:{guildId:string;
   async function saveWelcome(event:FormEvent) {
     event.preventDefault();
     await save({welcomeChannelId:settings?.welcomeChannelId||null,goodbyeChannelId:settings?.goodbyeChannelId||null,logChannelId:settings?.logChannelId||null,settings:{
-      ...(settings?.settings||{}),blockedTerms:blockedTerms.split("\n").map(x=>x.trim()).filter(Boolean),
+      ...(settings?.settings||{}),
+      blockedTerms:blockedTerms.split("\n").map(x=>x.trim()).filter(Boolean),
+      autoRoleIds:autoRoleIdsText.split(/[\\n,]/).map(x=>x.trim()).filter(Boolean).slice(0,20),
+      welcomeMessage,goodbyeMessage,rulesText,suggestionChannelId:suggestionChannelId||null,
       ticketSupportRoleId:supportRoleId||null,ticketCategoryId:ticketCategoryId||null,ticketPanelChannelId:ticketPanelChannelId||null
     }});
+  }
+
+  async function createTicketCategory(event:FormEvent) {
+    event.preventDefault();setBusy(true);setError("");setNotice("");
+    try {
+      await api(`/api/guilds/${guildId}/ticket-categories`,{method:"POST",body:JSON.stringify({
+        name:newTicketCategoryName,categoryChannelId:newTicketCategoryChannelId||null,
+        supportRoleId:newTicketCategorySupportRoleId||null,emoji:newTicketCategoryEmoji,
+        description:newTicketCategoryDescription
+      })});
+      setNewTicketCategoryName("");setNewTicketCategoryChannelId("");setNewTicketCategorySupportRoleId("");
+      setNewTicketCategoryEmoji("🎫");setNewTicketCategoryDescription("");
+      await load();setNotice("Ticket department created.");
+    } catch(e){setError(e instanceof Error?e.message:"Could not create ticket department.");}
+    finally{setBusy(false);}
+  }
+
+  async function toggleTicketCategory(category:TicketCategory) {
+    try {
+      await api(`/api/guilds/${guildId}/ticket-categories`,{method:"PATCH",body:JSON.stringify({id:category.id,enabled:!category.enabled})});
+      await load();
+    } catch(e){setError(e instanceof Error?e.message:"Could not update ticket department.");}
+  }
+
+  async function deleteTicketCategory(id:string) {
+    try {
+      await api(`/api/guilds/${guildId}/ticket-categories?id=${encodeURIComponent(id)}`,{method:"DELETE"});
+      await load();setNotice("Ticket department deleted. Existing tickets are not removed.");
+    } catch(e){setError(e instanceof Error?e.message:"Could not delete ticket department.");}
+  }
+
+  async function createRolePanel(event:FormEvent) {
+    event.preventDefault();setBusy(true);setError("");setNotice("");
+    try {
+      const options=rolePanelOptionsText.split("\n").map(line=>{
+        const [label,roleId,emoji]=line.split("|").map(value=>value.trim());
+        return {label,roleId,emoji:emoji||undefined};
+      }).filter(option=>option.label&&option.roleId);
+      const data=await api(`/api/guilds/${guildId}/role-panels`,{method:"POST",body:JSON.stringify({
+        channelId:rolePanelChannelId,title:rolePanelTitle,description:rolePanelDescription,options
+      })});
+      setJobId(data.job.id);setNotice("Role panel queued. The bot will publish the buttons after validating the roles.");
+      setRolePanelOptionsText("");await load();
+    } catch(e){setError(e instanceof Error?e.message:"Could not create role panel.");}
+    finally{setBusy(false);}
+  }
+
+  async function toggleRolePanel(panel:RolePanel) {
+    try {
+      await api(`/api/guilds/${guildId}/role-panels`,{method:"PATCH",body:JSON.stringify({id:panel.id,enabled:!panel.enabled})});
+      await load();
+    } catch(e){setError(e instanceof Error?e.message:"Could not update role panel.");}
+  }
+
+  async function createAutoResponse(event:FormEvent) {
+    event.preventDefault();setBusy(true);setError("");setNotice("");
+    try {
+      await api(`/api/guilds/${guildId}/auto-responses`,{method:"POST",body:JSON.stringify({
+        trigger:autoTrigger,matchType:autoMatchType,response:autoReplyText,cooldownSeconds:Number(autoCooldown)
+      })});
+      setAutoTrigger("");setAutoReplyText("");await load();setNotice("Automatic customer reply created.");
+    } catch(e){setError(e instanceof Error?e.message:"Could not create automatic reply.");}
+    finally{setBusy(false);}
+  }
+
+  async function toggleAutoResponse(rule:AutoResponse) {
+    try {
+      await api(`/api/guilds/${guildId}/auto-responses`,{method:"PATCH",body:JSON.stringify({id:rule.id,enabled:!rule.enabled})});
+      await load();
+    } catch(e){setError(e instanceof Error?e.message:"Could not update automatic reply.");}
+  }
+
+  async function deleteAutoResponse(id:string) {
+    try {
+      await api(`/api/guilds/${guildId}/auto-responses?id=${encodeURIComponent(id)}`,{method:"DELETE"});
+      await load();setNotice("Automatic reply deleted.");
+    } catch(e){setError(e instanceof Error?e.message:"Could not delete automatic reply.");}
   }
   async function createMcpConnection(event:FormEvent) {
     event.preventDefault();
@@ -235,15 +348,62 @@ export function GuildControlPanel({guildId,guildName,guildIcon}:{guildId:string;
           ].map(([label,description,key,enabled])=><div className="setting-row" key={String(key)}><div><b>{label}</b><p>{description}</p></div><label className="switch"><input type="checkbox" checked={Boolean(enabled)} disabled={busy} onChange={e=>void save({[String(key)]:e.target.checked})}/><span/></label></div>)}</div>
         </div>}
 
-        {tab==="welcome"&&<form className="panel-card form-stack" onSubmit={saveWelcome}>
-          <div className="card-title"><div><span className="admin-kicker">MEMBER EXPERIENCE</span><h2>Welcome, goodbye & AutoMod</h2><p>Use channel IDs from Discord. Enable Server Members Intent and Message Content Intent in the Developer Portal and Render for these event-driven features.</p></div></div>
-          <label>Welcome channel ID<input value={settings.welcomeChannelId||""} onChange={e=>updateChannel("welcomeChannelId",e.target.value)} placeholder="e.g. 123456789012345678"/></label>
-          <label>Goodbye channel ID<input value={settings.goodbyeChannelId||""} onChange={e=>updateChannel("goodbyeChannelId",e.target.value)} placeholder="e.g. 123456789012345678"/></label>
-          <label>Moderation log channel ID<input value={settings.logChannelId||""} onChange={e=>updateChannel("logChannelId",e.target.value)} placeholder="e.g. 123456789012345678"/></label>
-          <label>Blocked words <small>One word or phrase per line (up to 100).</small><textarea rows={5} value={blockedTerms} onChange={e=>setBlockedTerms(e.target.value)} placeholder={"spam phrase\nscam link"}/></label>
-          <label>Message XP reward<input type="number" min="1" max="50" value={Number(settings.settings?.xpPerMessage||10)} onChange={e=>setSettings({...settings,settings:{...settings.settings,xpPerMessage:Number(e.target.value)}})}/></label>
-          <div><button className="primary-button" disabled={busy}>Save experience settings</button></div>
-        </form>}
+          <form className="panel-card form-stack" onSubmit={createRolePanel}>
+            <div className="card-title"><div><span className="admin-kicker">SELF-SERVICE ROLE BUTTONS</span><h2>Build a role selection panel</h2><p>Members press a role button to add it; pressing the same button again removes it. Each line below is label | role ID | emoji. Maximum 25 buttons.</p></div></div>
+            <label>Panel title<input value={rolePanelTitle} onChange={e=>setRolePanelTitle(e.target.value)} maxLength={256} required/></label>
+            <label>Description<textarea rows={2} value={rolePanelDescription} onChange={e=>setRolePanelDescription(e.target.value)} maxLength={4000}/></label>
+            <label>Destination text channel ID<input value={rolePanelChannelId} onChange={e=>setRolePanelChannelId(e.target.value)} placeholder="Discord channel ID" required/></label>
+            <label>Role buttons <small>One per line, e.g. Games | 123456789012345678 | 🎮</small><textarea rows={7} value={rolePanelOptionsText} onChange={e=>setRolePanelOptionsText(e.target.value)} placeholder={"Announcements | 123456789012345678 | 📢\nGaming | 223456789012345678 | 🎮\nEvents | 323456789012345678 | 🎉"} required/></label>
+            <div><button className="primary-button" disabled={busy||Boolean(jobId)}>Create & publish role panel</button></div>
+            <p className="empty-inline">For safety, 1964 rejects self-assignable roles that contain Administrator, moderation, server management or permission-management privileges.</p>
+          </form>
+          <div className="panel-card">
+            <div className="card-title"><div><span className="admin-kicker">PUBLISHED ROLE MENUS</span><h2>Self-service panels</h2></div><button className="text-button" onClick={()=>void load()}>Refresh</button></div>
+            <div className="command-list">
+              {rolePanels.map(panel=><div className="command-row" key={panel.id}>
+                <div><b>{panel.title}</b><p>{panel.options.length} roles · channel {panel.channelId} · message {panel.messageId||"pending"}</p></div>
+                <div className="command-controls"><b className={panel.enabled?"state-on":"state-off"}>{panel.enabled?"ACTIVE":"DISABLED"}</b><button className="text-button" onClick={()=>void toggleRolePanel(panel)}>{panel.enabled?"Disable":"Enable"}</button></div>
+              </div>)}
+              {rolePanels.length===0&&<p className="empty-inline">No self-service role menus have been published.</p>}
+            </div>
+          </div>
+        {tab==="welcome"&&<div className="section-stack">
+          <form className="panel-card form-stack" onSubmit={saveWelcome}>
+            <div className="card-title"><div><span className="admin-kicker">MEMBER ONBOARDING</span><h2>Welcome, goodbye & automatic roles</h2><p>New members can receive configured roles and personalized welcome messages. This requires the Server Members privileged intent.</p></div></div>
+            <label>Welcome channel ID<input value={settings.welcomeChannelId||""} onChange={e=>updateChannel("welcomeChannelId",e.target.value)} placeholder="Discord text channel ID"/></label>
+            <label>Welcome message<textarea rows={3} value={welcomeMessage} onChange={e=>setWelcomeMessage(e.target.value)} placeholder="Welcome {mention} to {server}! You are member #{memberCount}."/></label>
+            <label>Goodbye channel ID<input value={settings.goodbyeChannelId||""} onChange={e=>updateChannel("goodbyeChannelId",e.target.value)} placeholder="Discord text channel ID"/></label>
+            <label>Goodbye message<textarea rows={3} value={goodbyeMessage} onChange={e=>setGoodbyeMessage(e.target.value)} placeholder="{user} has left {server}."/></label>
+            <label>Join auto-role IDs <small>One Discord role ID per line. The bot must be above these roles.</small><textarea rows={3} value={autoRoleIdsText} onChange={e=>setAutoRoleIdsText(e.target.value)} placeholder="123456789012345678"/></label>
+            <label>Moderation log channel ID<input value={settings.logChannelId||""} onChange={e=>updateChannel("logChannelId",e.target.value)} placeholder="Discord text channel ID"/></label>
+            <label>Suggestion channel ID<input value={suggestionChannelId} onChange={e=>setSuggestionChannelId(e.target.value)} placeholder="Channel for /suggest"/></label>
+            <label>Server rules <small>Displayed by /rules.</small><textarea rows={5} maxLength={4000} value={rulesText} onChange={e=>setRulesText(e.target.value)} placeholder="Be respectful. No spam. Follow Discord's Terms of Service."/></label>
+            <label>Blocked words <small>One phrase per line (up to 100).</small><textarea rows={4} value={blockedTerms} onChange={e=>setBlockedTerms(e.target.value)} placeholder={"spam phrase\nscam link"}/></label>
+            <label>Message XP reward<input type="number" min="1" max="50" value={Number(settings.settings?.xpPerMessage||10)} onChange={e=>setSettings({...settings,settings:{...settings.settings,xpPerMessage:Number(e.target.value)}})}/></label>
+            <div><button className="primary-button" disabled={busy}>Save onboarding & AutoMod settings</button></div>
+          </form>
+
+          <form className="panel-card form-stack" onSubmit={createAutoResponse}>
+            <div className="card-title"><div><span className="admin-kicker">CUSTOMER SUPPORT AUTOMATION</span><h2>Automatic replies</h2><p>1964 can answer common questions when members type a configured phrase. Enable Message Content intent for the bot to read member messages.</p></div></div>
+            <label>Trigger phrase<input value={autoTrigger} onChange={e=>setAutoTrigger(e.target.value)} maxLength={100} placeholder="price, support, how to join…" required/></label>
+            <label>Match rule<select value={autoMatchType} onChange={e=>setAutoMatchType(e.target.value)}><option value="contains">Message contains phrase</option><option value="exact">Message exactly matches</option><option value="starts_with">Message starts with phrase</option></select></label>
+            <label>Bot reply<textarea rows={4} value={autoReplyText} onChange={e=>setAutoReplyText(e.target.value)} maxLength={1900} placeholder="Hi {user}! Thanks for contacting us. Our team can help you in #support."/></label>
+            <p className="empty-inline">Available placeholders: {"{user}"}, {"{mention}"}, {"{server}"}, {"{channel}"}. Mentions are disabled in automatic replies.</p>
+            <label>Per-member cooldown in seconds<input type="number" min="0" max="86400" value={autoCooldown} onChange={e=>setAutoCooldown(e.target.value)}/></label>
+            <div><button className="primary-button" disabled={busy||!autoTrigger.trim()||!autoReplyText.trim()}>Add automatic reply</button></div>
+          </form>
+
+          <div className="panel-card">
+            <div className="card-title"><div><span className="admin-kicker">RESPONSE RULES</span><h2>Configured automatic replies</h2></div><button className="text-button" onClick={()=>void load()}>Refresh</button></div>
+            <div className="command-list">
+              {autoResponses.map(rule=><div className="command-row" key={rule.id}>
+                <div><b>{rule.trigger}</b><p>{rule.matchType.replace("_"," ")} · {rule.cooldownSeconds}s cooldown · {rule.response}</p></div>
+                <div className="command-controls"><b className={rule.enabled?"state-on":"state-off"}>{rule.enabled?"ACTIVE":"PAUSED"}</b><button className="text-button" onClick={()=>void toggleAutoResponse(rule)}>{rule.enabled?"Pause":"Enable"}</button><button className="danger-text" onClick={()=>void deleteAutoResponse(rule.id)}>Delete</button></div>
+              </div>)}
+              {autoResponses.length===0&&<p className="empty-inline">No automatic replies configured yet.</p>}
+            </div>
+          </div>
+        </div>}
 
         {tab==="moderation"&&<div className="section-stack">
           <form className="panel-card form-stack" onSubmit={e=>{e.preventDefault();void queueAction({action:modAction,targetUserId,reason,durationSeconds:Number(duration)});}}>
@@ -304,7 +464,7 @@ export function GuildControlPanel({guildId,guildName,guildIcon}:{guildId:string;
 
         {tab==="tickets"&&<div className="section-stack">
           <form className="panel-card form-stack" onSubmit={e=>{e.preventDefault();void save({ticketsEnabled:true,settings:{...(settings.settings||{}),ticketSupportRoleId:supportRoleId||null,ticketCategoryId:ticketCategoryId||null,ticketPanelChannelId:ticketPanelChannelId||null}});}}>
-            <div className="card-title"><div><span className="admin-kicker">SUPPORT CONFIGURATION</span><h2>Ticket system</h2><p>Set up routing for private support channels, then publish a button panel.</p></div></div>
+            <div className="card-title"><div><span className="admin-kicker">SUPPORT CONFIGURATION</span><h2>Ticket system</h2><p>Enable tickets and set default routing. Use the department builder below for multi-category buttons.</p></div></div>
             <label>Support staff role ID<input value={supportRoleId} onChange={e=>setSupportRoleId(e.target.value)} placeholder="Role ID"/></label>
             <label>Ticket category ID<input value={ticketCategoryId} onChange={e=>setTicketCategoryId(e.target.value)} placeholder="Category channel ID"/></label>
             <label>Ticket panel channel ID<input value={ticketPanelChannelId} onChange={e=>setTicketPanelChannelId(e.target.value)} placeholder="Text channel ID"/></label>
@@ -312,6 +472,26 @@ export function GuildControlPanel({guildId,guildName,guildIcon}:{guildId:string;
           </form>
           <div className="panel-card form-stack"><div className="card-title"><div><span className="admin-kicker">PUBLISH ENTRY POINT</span><h2>Send ticket panel</h2></div></div>
             <label>Destination text channel ID<input value={channelId||ticketPanelChannelId} onChange={e=>setChannelId(e.target.value)} placeholder="Text channel ID"/></label><button className="primary-button" onClick={()=>void queueAction({action:"ticket_panel",channelId:channelId||ticketPanelChannelId})} disabled={busy||Boolean(jobId)}>Publish ticket panel</button>
+          </div>
+          <form className="panel-card form-stack" onSubmit={createTicketCategory}>
+            <div className="card-title"><div><span className="admin-kicker">TICKET DEPARTMENT BUILDER</span><h2>Create a ticket category</h2><p>Set a department name, optional Discord category channel and support role. Members choose a department from your ticket buttons.</p></div></div>
+            <label>Department name<input value={newTicketCategoryName} onChange={e=>setNewTicketCategoryName(e.target.value)} maxLength={80} placeholder="Billing, Technical Support, Partnerships…" required/></label>
+            <label>Button emoji<input value={newTicketCategoryEmoji} onChange={e=>setNewTicketCategoryEmoji(e.target.value)} maxLength={16}/></label>
+            <label>Discord parent category channel ID<input value={newTicketCategoryChannelId} onChange={e=>setNewTicketCategoryChannelId(e.target.value)} placeholder="Optional Discord category channel ID"/></label>
+            <label>Support role ID<input value={newTicketCategorySupportRoleId} onChange={e=>setNewTicketCategorySupportRoleId(e.target.value)} placeholder="Optional role that can view and answer this department"/></label>
+            <label>Initial ticket message<textarea rows={3} value={newTicketCategoryDescription} onChange={e=>setNewTicketCategoryDescription(e.target.value)} maxLength={1000} placeholder="Tell us what you need help with and a support agent will reply."/></label>
+            <div><button className="primary-button" disabled={busy||!newTicketCategoryName.trim()}>Add ticket department</button></div>
+          </form>
+          <div className="panel-card">
+            <div className="card-title"><div><span className="admin-kicker">DEPARTMENT ROUTING</span><h2>Ticket categories</h2><p>Disabled categories disappear from member ticket menus. Existing tickets remain available.</p></div><button className="text-button" onClick={()=>void load()}>Refresh</button></div>
+            <div className="command-list">
+              {ticketCategories.map(category=><div className="command-row" key={category.id}>
+                <div><b>{category.emoji} {category.name}</b><p>{category.description||"No custom description"} · Parent {category.categoryChannelId||"none"} · Support role {category.supportRoleId||"default"}</p></div>
+                <div className="command-controls"><b className={category.enabled?"state-on":"state-off"}>{category.enabled?"ACTIVE":"DISABLED"}</b><button className="text-button" onClick={()=>void toggleTicketCategory(category)}>{category.enabled?"Disable":"Enable"}</button><button className="danger-text" onClick={()=>void deleteTicketCategory(category.id)}>Delete</button></div>
+              </div>)}
+              {ticketCategories.length===0&&<p className="empty-inline">No departments configured. The legacy single-button ticket panel remains available until you add categories.</p>}
+            </div>
+            <div className="quick-actions"><button onClick={()=>void queueAction({action:"ticket_category_panel",channelId:channelId||ticketPanelChannelId})} disabled={busy||Boolean(jobId)||!(channelId||ticketPanelChannelId)}>Publish all active department buttons <b>↗</b></button></div>
           </div>
           <div className="panel-card"><div className="card-title"><div><span className="admin-kicker">SUPPORT QUEUE</span><h2>Recent tickets</h2></div><button className="text-button" onClick={()=>void load()}>Refresh</button></div>
             <div className="data-table"><div className="table-head"><span>STATUS</span><span>OWNER</span><span>CHANNEL</span><span>CREATED</span></div>{tickets.map(t=><div className="table-row" key={t.id}><b>{t.status.toUpperCase()}</b><span>{t.ownerUserId}</span><span>{t.channelId||"—"}</span><span>{new Date(t.createdAt).toLocaleString()}</span></div>)}{tickets.length===0&&<p className="empty-inline">No tickets yet.</p>}</div>
@@ -434,7 +614,9 @@ export function GuildControlPanel({guildId,guildName,guildIcon}:{guildId:string;
                 ["Channels & permissions","Create and edit channels, inspect or update permission overwrites"],
                 ["Roles","Create, update, assign and remove roles"],
                 ["Messages & community","Read and send messages, manage polls, forums, invites and scheduled events"],
-                ["Tickets & customer support","List tickets, read ticket conversations, close or reopen 1964 tickets"]
+                ["Tickets & customer support","Create ticket departments, publish buttons, read, close and reopen tickets"],
+                ["Self-service roles","Build role button menus, assign/remove safe roles and configure join auto-roles"],
+                ["Customer replies","Create keyword triggers, cooldowns and automatic customer-support replies"]
               ].map(([name,description])=><div className="module-line" key={name}><span><b>{name}</b><small>{description}</small></span><b className="state-on">AVAILABLE BY PROFILE</b></div>)}
             </div>
             <p className="empty-inline">The bot still needs the matching Discord permission for each operation. Member listing and welcome/goodbye automation may require privileged Gateway intents enabled in the Discord Developer Portal and on Render.</p>
