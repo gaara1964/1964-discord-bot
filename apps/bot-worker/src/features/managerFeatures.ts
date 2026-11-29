@@ -622,7 +622,12 @@ export async function handleManagerCommand(interaction: ChatInputCommandInteract
       const role = interaction.options.getRole("role", true);
       if (!category) { await interaction.reply({ content: "Self-role category not found.", ephemeral: true }); return true; }
       if (name === "selfrole_role_add") {
-        const blocked = [PermissionFlagsBits.Administrator, PermissionFlagsBits.ManageGuild, PermissionFlagsBits.ManageRoles, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.BanMembers, PermissionFlagsBits.KickMembers];
+        const blocked = [
+          PermissionFlagsBits.Administrator, PermissionFlagsBits.ManageGuild, PermissionFlagsBits.ManageRoles,
+          PermissionFlagsBits.ManageChannels, PermissionFlagsBits.BanMembers, PermissionFlagsBits.KickMembers,
+          PermissionFlagsBits.ManageWebhooks, PermissionFlagsBits.ManageMessages, PermissionFlagsBits.ManageThreads,
+          PermissionFlagsBits.ModerateMembers, PermissionFlagsBits.MentionEveryone
+        ];
         if (role.id === guild.id || role.managed || !role.editable || role.permissions.any(blocked)) {
           await interaction.reply({ content: "That role is protected, privileged, or above the bot's role hierarchy.", ephemeral: true }); return true;
         }
