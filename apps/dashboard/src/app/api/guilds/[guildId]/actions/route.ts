@@ -63,6 +63,27 @@ export async function POST(request: NextRequest, context: RouteContext) {
     if (name.length < 2) return NextResponse.json({ error: "Server name must be at least 2 characters." }, { status: 400 });
     details.name = name;
     details.reason = reason;
+  } else if (action === "edit_channel") {
+    if (!snowflake.test(channelId)) return NextResponse.json({ error: "A valid channel ID is required." }, { status: 400 });
+    const name = textValue("name", 90).toLowerCase().replace(/[^a-z0-9-_]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
+    const topic = textValue("topic", 1024);
+    if (!name && !topic) return NextResponse.json({ error: "Provide a new channel name or topic." }, { status: 400 });
+    details.channelId = channelId;
+    if (name) details.name = name;
+    if (topic) details.topic = topic;
+    details.reason = reason;
+  } else if (action === "edit_role") {
+    if (!snowflake.test(roleId)) return NextResponse.json({ error: "A valid role ID is required." }, { status: 400 });
+    const name = textValue("name", 100);
+    const color = textValue("color", 7);
+    if (!name && !/^#[0-9a-fA-F]{6}$/.test(color)) return NextResponse.json({ error: "Provide a role name or a valid six-digit hex color." }, { status: 400 });
+    details.roleId = roleId;
+    if (name) details.name = name;
+    if (color) {
+      if (!/^#[0-9a-fA-F]{6}$/.test(color)) return NextResponse.json({ error: "Role color must be a six-digit hex value such as #8b5cf6." }, { status: 400 });
+      details.color = color;
+    }
+    details.reason = reason;
   } else if (action === "delete_channel") {
     if (!snowflake.test(channelId)) return NextResponse.json({ error: "A valid channel ID is required." }, { status: 400 });
     details.channelId = channelId;
