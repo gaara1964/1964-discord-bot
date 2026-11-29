@@ -4,7 +4,7 @@ import { getDb, guildSettings } from "@1964/database";
 import { ensureConnected } from "../client.js";
 import { getAllDefinitions, handleTool } from "../tools/index.js";
 
-type ChatMessage = { role: "system" | "user" | "assistant" | "tool"; content: string | null; tool_call_id?: string };
+type ChatMessage = { role: "system" | "user" | "assistant" | "tool"; content: string | null; tool_call_id?: string; tool_calls?: ToolCall[] };
 type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
 type ChatChoice = { message: { role: "assistant"; content?: string | null; tool_calls?: ToolCall[] } };
 type Settings = Record<string, unknown>;
@@ -85,7 +85,8 @@ async function handleOwner(message: Message, prompt: string): Promise<void> {
       parameters: definition.inputSchema
     }
   }));
-  const historyKey = "owner:" + (message.guildId || "dm") + ":" + message.channel.id;
+  const currentGuildId = message.guildId || process.env.DISCORD_GUILD_ID || message.client.guilds.cache.first()?.id || "";
+  const historyKey = "owner:" + (currentGuildId || "dm") + ":" + message.channel.id;
   const history = histories.get(historyKey) || [];
   history.push({ role: "user", content: prompt });
   const bounded = history.slice(-12);
@@ -97,14 +98,14 @@ async function handleOwner(message: Message, prompt: string): Promise<void> {
     "The owner is authorized to request server management. For deletion, purge, bans, kicks, destructive bulk changes, and irreversible actions, ask the owner to resend the same request prefixed with CONFIRM. Only then call the corresponding tool.",
     "Never use tools to exfiltrate secrets or personal data unrelated to the requested administration task.",
     "Keep the final response concise and report exact IDs or names when useful.",
-    "Current guild ID: " + (message.guildId || "not available") + ". Current channel ID: " + message.channel.id + "."
+    "Current guild ID: " + (currentGuildId || "not available") + ". Current channel ID: " + message.channel.id + "."
   ].join("\n");
   const messages: ChatMessage[] = [{ role: "system", content: system }, ...bounded];
   const first = await completion(messages, openAiTools);
   const calls = (first.tool_calls || []).slice(0, 5);
   const results: Array<{ name: string; result: string }> = [];
   if (calls.length) {
-    messages.push({ role: "assistant", content: first.content || null });
+    messages.push({ role: "assistant", content: first.content || null, tool_calls: calls });
     for (const call of calls) {
       const definition = visible.find(item => item.name === call.function.name);
       if (!definition) {
@@ -122,10 +123,10 @@ async function handleOwner(message: Message, prompt: string): Promise<void> {
         results.push({ name: definition.name, result: "The AI produced invalid tool arguments; no action was taken." });
         continue;
       }
-      if (message.guildId) {
+      if (currentGuildId) {
         const properties = (definition.inputSchema.properties || {}) as Record<string, unknown>;
-        if ("guildId" in properties && !("guildId" in args)) args.guildId = message.guildId;
-        if ("guild_id" in properties && !("guild_id" in args)) args.guild_id = message.guildId;
+        if ("guildId" in properties && !("guildId" in args)) args.guildId = currentGuildId;
+        if ("guild_id" in properties && !("guild_id" in args)) args.guild_id = currentGuildId;
       }
       try {
         await ensureConnected();
