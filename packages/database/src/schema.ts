@@ -25,6 +25,25 @@ export const discordGuildCache = pgTable("discord_guild_cache", {
   retryAfter: timestamp("retry_after", {withTimezone:true})
 });
 
+
+export const mcpConnections = pgTable("mcp_connections", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  guildId: text("guild_id").notNull(),
+  label: text("label").notNull(),
+  tokenHash: text("token_hash").notNull(),
+  toolsets: jsonb("toolsets").notNull().default(sql`'[]'::jsonb`),
+  readOnly: boolean("read_only").notNull().default(true),
+  allowDestructive: boolean("allow_destructive").notNull().default(false),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at", {withTimezone:true}).notNull().defaultNow(),
+  lastUsedAt: timestamp("last_used_at", {withTimezone:true}),
+  expiresAt: timestamp("expires_at", {withTimezone:true}),
+  revokedAt: timestamp("revoked_at", {withTimezone:true})
+}, t => ({
+  tokenHashUnique: uniqueIndex("mcp_connections_token_hash_unique").on(t.tokenHash),
+  guildCreatedIndex: index("mcp_connections_guild_created_idx").on(t.guildId,t.createdAt)
+}));
+
 export const memberXp = pgTable("member_xp", {
   id: uuid("id").defaultRandom().primaryKey(),
   guildId: text("guild_id").notNull(),

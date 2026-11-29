@@ -1,5 +1,5 @@
-import { createServer } from "node:http";
-import { Client, Events, GatewayIntentBits, Partials } from "discord.js";
+import { createServer as createHttpServer } from "node:http";
+import { Events } from "discord.js";
 import { closeDb, getDb, guildSettings } from "@1964/database";
 import { env, privilegedIntents } from "./env";
 import { commandDefinitions } from "./commands";
@@ -8,6 +8,9 @@ import { registerInteractionCreate } from "./events/interactionCreate";
 import { registerMessageCreate } from "./events/messageCreate";
 import { registerGuildMemberEvents } from "./events/guildMembers";
 import { startJobProcessor } from "./jobs/processor";
+import { discord as client, ensureConnected } from "./client";
+import { handleMcpHttpRequest } from "./http";
+import { createServer as createMcpServer } from "./server";
 
 const intents: GatewayIntentBits[] = [
   GatewayIntentBits.Guilds,
@@ -23,23 +26,39 @@ const client = new Client({
 
 // Render Free uses a web service for this persistent Gateway process.
 // The endpoint provides health checks; it is not a Discord interaction endpoint.
-const healthServer = createServer((request, response) => {
-  const pathname = (request.url ?? "/").split("?")[0];
-  if (request.method !== "GET" || pathname !== "/healthz") {
-    response.writeHead(404, { "content-type": "application/json; charset=utf-8" });
-    response.end(JSON.stringify({ error: "not_found" }));
-    return;
-  }
-  response.writeHead(200, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store"
+const healthServer = createHttpServer((request, response) => {
+  const handle = async () => {
+    const pathname = (request.url ?? "/").split("?")[0];
+    if (pathname === "/mcp") {
+      const handled = await handleMcpHttpRequest(request, response, scope =>
+        createMcpServer("2.6.2-1964", { scope })
+      );
+      if (handled) return;
+    }
+    if (request.method !== "GET" || pathname !== "/healthz") {
+      response.writeHead(404, { "content-type": "application/json; charset=utf-8" });
+      response.end(JSON.stringify({ error: "not_found" }));
+      return;
+    }
+    response.writeHead(200, {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store"
+    });
+    response.end(JSON.stringify({
+      status: "ok",
+      discordReady: client.isReady(),
+      guildCount: client.guilds.cache.size,
+      mcpEnabled: true,
+      uptimeSeconds: Math.floor(process.uptime())
+    }));
+  };
+  void handle().catch(error => {
+    console.error("[http] request failed", error instanceof Error ? error.message : "unknown error");
+    if (!response.headersSent) {
+      response.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+      response.end(JSON.stringify({ error: "internal_error" }));
+    } else response.destroy();
   });
-  response.end(JSON.stringify({
-    status: "ok",
-    discordReady: client.isReady(),
-    guildCount: client.guilds.cache.size,
-    uptimeSeconds: Math.floor(process.uptime())
-  }));
 });
 
 const port = Number(process.env.PORT ?? 10000);
@@ -82,7 +101,7 @@ async function shutdown(signal: string): Promise<void> {
 process.on("SIGINT", () => void shutdown("SIGINT"));
 process.on("SIGTERM", () => void shutdown("SIGTERM"));
 
-client.login(env.DISCORD_TOKEN).catch(async error => {
+ensureConnected().catch(async error => {
   console.error("[startup] Discord login failed", error);
   stopJobs();
   healthServer.close();

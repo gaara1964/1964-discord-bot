@@ -1,4 +1,4 @@
-import "dotenv/config";
+import { AsyncLocalStorage } from "node:async_hooks";
 import {
   Client,
   DiscordAPIError,
@@ -6,6 +6,7 @@ import {
   GatewayIntentBits,
   GuildChannel,
   Options,
+  Partials,
   PermissionFlagsBits,
   PermissionsBitField,
   RESTJSONErrorCodes,
@@ -44,18 +45,21 @@ function envEnabled(name: string): boolean {
   return value === undefined || !/^(false|0|no|off)$/i.test(value.trim());
 }
 
-const messageContentEnabled = envEnabled("DISCORD_MESSAGE_CONTENT");
-const guildMembersEnabled = envEnabled("DISCORD_GUILD_MEMBERS");
+const messageContentEnabled =
+  (process.env.ENABLE_MESSAGE_CONTENT_INTENT ?? process.env.DISCORD_MESSAGE_CONTENT ?? "false").toLowerCase() === "true";
+const guildMembersEnabled =
+  (process.env.ENABLE_GUILD_MEMBERS_INTENT ?? process.env.DISCORD_GUILD_MEMBERS ?? "false").toLowerCase() === "true";
 
 export const discord = new Client({
-  // No GuildMessages: nothing consumes MessageCreate, yet it caches every message plus
-  // its author. GuildMembers must stay: GUILD_MEMBER_REMOVE is the only eviction event.
+  // 1964 uses the same Gateway client for its event handlers and the MCP toolset.
   intents: [
     GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMessages,
     GatewayIntentBits.GuildScheduledEvents,
     ...(messageContentEnabled ? [GatewayIntentBits.MessageContent] : []),
     ...(guildMembersEnabled ? [GatewayIntentBits.GuildMembers] : []),
   ],
+  partials: [Partials.Channel, Partials.Message, Partials.GuildMember],
   rest: { retries: 3, timeout: 15_000, rejectOnRateLimit: rejectOnBatchRateLimit },
   sweepers: {
     ...Options.DefaultSweeperSettings,
@@ -154,8 +158,30 @@ export async function ensureConnected(): Promise<void> {
   }
 }
 
-/** Reads DISCORD_ALLOWED_GUILDS lazily so module import order cannot freeze an empty list. */
+export type McpGuildScope = {
+  connectionId: string;
+  guildId: string;
+  toolsets: string[];
+  readOnly: boolean;
+  allowDestructive: boolean;
+};
+
+const mcpScopeStorage = new AsyncLocalStorage<McpGuildScope>();
+
+/** Binds the current HTTP request to the guild and capabilities of its MCP credential. */
+export function runWithMcpScope<T>(scope: McpGuildScope, callback: () => Promise<T>): Promise<T> {
+  return mcpScopeStorage.run(scope, callback);
+}
+
+/** Reads the active request scope; undefined for non-MCP worker events. */
+export function getMcpScope(): McpGuildScope | undefined {
+  return mcpScopeStorage.getStore();
+}
+
+/** Reads the active token's guild allow-list, falling back to the optional process allow-list. */
 function allowedGuilds(): string[] {
+  const scopedGuildId = mcpScopeStorage.getStore()?.guildId;
+  if (scopedGuildId) return [scopedGuildId];
   return (process.env.DISCORD_ALLOWED_GUILDS ?? "")
     .split(",")
     .map((id) => id.trim())
