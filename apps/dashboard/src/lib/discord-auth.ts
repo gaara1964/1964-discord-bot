@@ -1,12 +1,12 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { eq } from "drizzle-orm";
-import { getDb, guildSettings } from "@1964/database";
+import { getDb, guildSettings, discordGuildCache } from "@1964/database";
 
 const SESSION_COOKIE = "1964_session";
 const STATE_COOKIE = "1964_oauth_state";
 const DISCORD_API = "https://discord.com/api/v10";
-const GUILD_PERMISSION_CACHE_MS = 90_000;
+const GUILD_PERMISSION_CACHE_MS = 5 * 60_000;
 
 class GuildVerificationError extends Error {}
 
@@ -165,47 +165,89 @@ export async function exchangeDiscordCode(code: string): Promise<DiscordSession>
 }
 
 export async function getManagedGuilds(session: DiscordSession): Promise<ManagedGuild[]> {
+  const db = getDb();
   const now = Date.now();
-  const hasFreshCache =
-    Array.isArray(session.managedGuilds) &&
-    typeof session.managedGuildsFetchedAt === "number" &&
-    now - session.managedGuildsFetchedAt < GUILD_PERMISSION_CACHE_MS;
 
+  // Persist this cache in Neon rather than relying on a cookie that cannot be
+  // updated during a Server Component render. All Vercel instances share it.
+  const [cached] = await db.select({
+    guilds: discordGuildCache.guilds,
+    fetchedAt: discordGuildCache.fetchedAt,
+    retryAfter: discordGuildCache.retryAfter
+  }).from(discordGuildCache)
+    .where(eq(discordGuildCache.userId, session.userId))
+    .limit(1);
+
+  const cacheAge = cached ? now - cached.fetchedAt.getTime() : Number.POSITIVE_INFINITY;
   let userGuilds: ManagedGuild[];
-  if (hasFreshCache) {
-    userGuilds = session.managedGuilds!;
+
+  if (cached && cacheAge < GUILD_PERMISSION_CACHE_MS) {
+    userGuilds = cached.guilds as ManagedGuild[];
+  } else if (cached?.retryAfter && cached.retryAfter.getTime() > now) {
+    const seconds = Math.ceil((cached.retryAfter.getTime() - now) / 1000);
+    throw new GuildVerificationError(`Discord is temporarily rate-limiting server verification. Try again in about ${seconds} seconds.`);
   } else {
     const guildResponse = await fetch(`${DISCORD_API}/users/@me/guilds`, {
       headers: { authorization: `Bearer ${session.accessToken}` },
       cache: "no-store"
     });
+
+    if (guildResponse.status === 429) {
+      let payload: { retry_after?: number } = {};
+      try { payload = await guildResponse.json() as { retry_after?: number }; } catch {}
+      const headerRetryAfter = Number(guildResponse.headers.get("retry-after"));
+      const bodyRetryAfter = Number(payload.retry_after);
+      const retrySeconds = Number.isFinite(bodyRetryAfter) && bodyRetryAfter > 0
+        ? bodyRetryAfter
+        : Number.isFinite(headerRetryAfter) && headerRetryAfter > 0
+          ? headerRetryAfter
+          : 30;
+      const retryAt = new Date(Date.now() + Math.ceil(retrySeconds * 1000));
+      await db.insert(discordGuildCache).values({
+        userId: session.userId,
+        guilds: cached?.guilds ?? [],
+        fetchedAt: cached?.fetchedAt ?? new Date(0),
+        retryAfter: retryAt
+      }).onConflictDoUpdate({
+        target: discordGuildCache.userId,
+        set: { retryAfter: retryAt }
+      });
+      console.warn("[discord] guild list rate limited", {
+        retrySeconds,
+        scope: guildResponse.headers.get("x-ratelimit-scope") ?? "unknown",
+        global: guildResponse.headers.get("x-ratelimit-global") ?? "false"
+      });
+      throw new GuildVerificationError(`Discord is temporarily rate-limiting server verification. Try again in about ${Math.ceil(retrySeconds)} seconds.`);
+    }
+
     if (!guildResponse.ok) {
       const status = guildResponse.status;
       const message = status === 401
         ? "Your Discord access has expired. Sign out of 1964 and sign in with Discord again."
         : status === 403
           ? "Discord did not grant the server-list permission. Sign out, sign in again, and approve the requested Discord access."
-          : status === 429
-            ? "Discord is temporarily rate-limiting server verification. Wait briefly, then refresh."
-            : `Discord could not return your server list (HTTP ${status}). Refresh and try again.`;
+          : `Discord could not return your server list (HTTP ${status}). Refresh and try again.`;
       console.error("[discord] guild list verification failed", { status });
       throw new GuildVerificationError(message);
     }
 
     userGuilds = await guildResponse.json() as ManagedGuild[];
-    session.managedGuilds = userGuilds;
-    session.managedGuildsFetchedAt = Date.now();
-
-    // Route handlers can refresh the encrypted cookie. Server components
-    // cannot mutate cookies, so ignore that specific context limitation there.
-    try {
-      await setDiscordSession(session);
-    } catch {
-      // The API route will persist the cache on the next request.
+    if (!Array.isArray(userGuilds)) {
+      throw new GuildVerificationError("Discord returned an unexpected server-list response. Sign in again and retry.");
     }
+
+    await db.insert(discordGuildCache).values({
+      userId: session.userId,
+      guilds: userGuilds,
+      fetchedAt: new Date(),
+      retryAfter: null
+    }).onConflictDoUpdate({
+      target: discordGuildCache.userId,
+      set: { guilds: userGuilds, fetchedAt: new Date(), retryAfter: null }
+    });
   }
 
-  const installedRows = await getDb()
+  const installedRows = await db
     .select({ guildId: guildSettings.guildId })
     .from(guildSettings);
   const installed = new Set(installedRows.map(row => row.guildId));

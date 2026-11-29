@@ -17,6 +17,14 @@ export const guildSettings = pgTable("guild_settings", {
   updatedAt: timestamp("updated_at", {withTimezone:true}).notNull().defaultNow()
 });
 
+
+export const discordGuildCache = pgTable("discord_guild_cache", {
+  userId: text("user_id").primaryKey(),
+  guilds: jsonb("guilds").notNull().default(sql`'[]'::jsonb`),
+  fetchedAt: timestamp("fetched_at", {withTimezone:true}).notNull().defaultNow(),
+  retryAfter: timestamp("retry_after", {withTimezone:true})
+});
+
 export const memberXp = pgTable("member_xp", {
   id: uuid("id").defaultRandom().primaryKey(),
   guildId: text("guild_id").notNull(),

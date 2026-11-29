@@ -15,20 +15,28 @@ try {
       applied_at timestamptz NOT NULL DEFAULT now()
     )
   `;
-  const migrationName = "0001_init.sql";
-  const migrationPath = path.resolve(process.cwd(), "migrations", migrationName);
-  const contents = await fs.readFile(migrationPath, "utf8");
-  const applied = await client`SELECT 1 FROM _1964_migrations WHERE name = ${migrationName} LIMIT 1`;
-  if (applied.length === 0) {
+
+  const migrationsDirectory = path.resolve(process.cwd(), "migrations");
+  const migrationNames = (await fs.readdir(migrationsDirectory))
+    .filter(name => /^\d+.*\.sql$/.test(name))
+    .sort();
+
+  for (const migrationName of migrationNames) {
+    const applied = await client`SELECT 1 FROM _1964_migrations WHERE name = ${migrationName} LIMIT 1`;
+    if (applied.length > 0) {
+      console.info(`Skipping already applied ${migrationName}`);
+      continue;
+    }
+
+    const migrationPath = path.join(migrationsDirectory, migrationName);
+    const contents = await fs.readFile(migrationPath, "utf8");
     await client.begin(async (tx) => {
-      for (const statement of contents.split(";").map((s) => s.trim()).filter(Boolean)) {
+      for (const statement of contents.split(";").map(s => s.trim()).filter(Boolean)) {
         await tx.unsafe(statement);
       }
       await tx`INSERT INTO _1964_migrations (name) VALUES (${migrationName})`;
     });
     console.info(`Applied ${migrationName}`);
-  } else {
-    console.info("Database migrations are up to date.");
   }
 } finally {
   await client.end({ timeout: 5 });
