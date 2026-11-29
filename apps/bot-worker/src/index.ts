@@ -1,7 +1,7 @@
 import { createServer as createHttpServer } from "node:http";
 import { Events } from "discord.js";
 import { closeDb, getDb, guildSettings } from "@1964/database";
-import { env, privilegedIntents } from "./env";
+import { privilegedIntents } from "./env";
 import { commandDefinitions } from "./commands";
 import { registerGuildCreate } from "./events/guildCreate";
 import { registerInteractionCreate } from "./events/interactionCreate";
@@ -12,17 +12,7 @@ import { discord as client, ensureConnected } from "./client";
 import { handleMcpHttpRequest } from "./http";
 import { createServer as createMcpServer } from "./server";
 
-const intents: GatewayIntentBits[] = [
-  GatewayIntentBits.Guilds,
-  GatewayIntentBits.GuildMessages
-];
-if (privilegedIntents.guildMembers) intents.push(GatewayIntentBits.GuildMembers);
-if (privilegedIntents.messageContent) intents.push(GatewayIntentBits.MessageContent);
-
-const client = new Client({
-  intents,
-  partials: [Partials.Channel, Partials.Message, Partials.GuildMember]
-});
+// The MCP modules and 1964 event handlers share one Discord Gateway client.
 
 // Render Free uses a web service for this persistent Gateway process.
 // The endpoint provides health checks; it is not a Discord interaction endpoint.
