@@ -1045,7 +1045,12 @@ export function registerManagerInteractions(client: Client): void {
         const changes: string[] = [];
         for (const id of category.roleIds) {
           const role = await interaction.guild.roles.fetch(id).catch(() => null);
-          const blocked = [PermissionFlagsBits.Administrator, PermissionFlagsBits.ManageGuild, PermissionFlagsBits.ManageRoles, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.BanMembers, PermissionFlagsBits.KickMembers];
+          const blocked = [
+            PermissionFlagsBits.Administrator, PermissionFlagsBits.ManageGuild, PermissionFlagsBits.ManageRoles,
+            PermissionFlagsBits.ManageChannels, PermissionFlagsBits.BanMembers, PermissionFlagsBits.KickMembers,
+            PermissionFlagsBits.ManageWebhooks, PermissionFlagsBits.ManageMessages, PermissionFlagsBits.ManageThreads,
+            PermissionFlagsBits.ModerateMembers, PermissionFlagsBits.MentionEveryone
+          ];
           if (!role || role.managed || role.id === interaction.guild.id || !role.editable || role.permissions.any(blocked)) continue;
           if (selected.has(id) && !member.roles.cache.has(id)) { await member.roles.add(role); changes.push("+" + role.name); }
           else if (!selected.has(id) && member.roles.cache.has(id)) { await member.roles.remove(role); changes.push("-" + role.name); }
