@@ -404,7 +404,10 @@ async function closeManagerTicket(interaction: Interaction, ticketId: string, cl
   const member = await interaction.guild.members.fetch(interaction.user.id);
   const [config] = await getDb().select().from(guildSettings).where(eq(guildSettings.guildId, interaction.guildId)).limit(1);
   const settings = (config?.settings ?? {}) as Settings;
-  const supportRole = typeof settings.ticketSupportRoleId === "string" ? settings.ticketSupportRoleId : "";
+  const [ticketCategory] = ticket.categoryId ? await getDb().select().from(ticketCategories).where(and(
+    eq(ticketCategories.id, ticket.categoryId), eq(ticketCategories.guildId, interaction.guildId)
+  )).limit(1) : [];
+  const supportRole = ticketCategory?.supportRoleId || (typeof settings.ticketSupportRoleId === "string" ? settings.ticketSupportRoleId : "");
   if (ticket.ownerUserId !== member.id && !managerStaff(member) && !(supportRole && member.roles.cache.has(supportRole))) {
     await interaction.reply({ content: "Only the ticket owner or support staff can close this ticket.", ephemeral: true });
     return;
@@ -902,7 +905,8 @@ export function registerManagerInteractions(client: Client): void {
         if (!interaction.guild || !interaction.guildId) { await interaction.reply({ content: "Use this form in a server.", ephemeral: true }); return; }
         const categoryId = interaction.customId.split(":").at(-1) || "";
         const [existing] = await getDb().select().from(tickets).where(and(
-          eq(tickets.guildId, interaction.guildId), eq(tickets.ownerUserId, interaction.user.id), eq(tickets.status, "open")
+          eq(tickets.guildId, interaction.guildId), eq(tickets.ownerUserId, interaction.user.id),
+          eq(tickets.categoryId, categoryId), eq(tickets.status, "open")
         )).limit(1);
         if (existing?.channelId) { await interaction.reply({ content: "You already have an open ticket: <#" + existing.channelId + ">.", ephemeral: true }); return; }
         const [category] = await getDb().select().from(ticketCategories).where(and(
