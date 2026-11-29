@@ -1,8 +1,27 @@
 import { Events, type Client, type Message, type TextChannel } from "discord.js";
-import { getDb, guildSettings, customCommands } from "@1964/database";
-import { eq, sql } from "drizzle-orm";
+import { getDb, guildSettings, customCommands, autoResponses } from "@1964/database";
+import { and, eq, sql } from "drizzle-orm";
 
 type GuildConfig = { blockedTerms?: string[]; xpPerMessage?: number };
+const responseCooldowns = new Map<string, number>();
+
+function responseText(template: string, message: Message): string {
+  return template
+    .replaceAll("{user}", message.author.username)
+    .replaceAll("{mention}", `<@${message.author.id}>`)
+    .replaceAll("{server}", message.guild?.name ?? "this server")
+    .replaceAll("{channel}", message.channel && "name" in message.channel ? String(message.channel.name) : "this channel")
+    .slice(0, 1900);
+}
+
+function matchesTrigger(content: string, trigger: string, matchType: string): boolean {
+  const text = content.trim().toLowerCase();
+  const needle = trigger.trim().toLowerCase();
+  if (!needle) return false;
+  if (matchType === "exact") return text === needle;
+  if (matchType === "starts_with") return text.startsWith(needle);
+  return text.includes(needle);
+}
 
 export function registerMessageCreate(client: Client): void {
   client.on(Events.MessageCreate, async (message: Message) => {
@@ -29,6 +48,35 @@ export function registerMessageCreate(client: Client): void {
             }
           }
           return;
+        }
+      }
+
+      // Trigger-based customer replies are configured in the dashboard.
+      // Only the most specific matching rule replies to one message.
+      if (message.content && !message.content.startsWith(config.prefix || "!")) {
+        const rules = await db.select().from(autoResponses).where(
+          and(eq(autoResponses.guildId, message.guildId), eq(autoResponses.enabled, true))
+        );
+        const matching = rules
+          .filter(rule => matchesTrigger(message.content, rule.trigger, rule.matchType))
+          .sort((a, b) => b.trigger.length - a.trigger.length)[0];
+
+        if (matching) {
+          const cooldownKey = `${message.guildId}:${message.author.id}:${matching.id}`;
+          const now = Date.now();
+          const blockedUntil = responseCooldowns.get(cooldownKey) ?? 0;
+          if (now >= blockedUntil) {
+            responseCooldowns.set(cooldownKey, now + Math.max(0, matching.cooldownSeconds) * 1000);
+            if (responseCooldowns.size > 10_000) {
+              for (const [key, expiry] of responseCooldowns) {
+                if (expiry < now) responseCooldowns.delete(key);
+              }
+            }
+            await message.reply({
+              content: responseText(matching.response, message),
+              allowedMentions: { parse: [] }
+            });
+          }
         }
       }
 
