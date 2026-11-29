@@ -95,9 +95,55 @@ export const tickets = pgTable("tickets", {
   categoryId: uuid("category_id"),
   status: text("status").notNull().default("open"),
   subject: text("subject"),
+  claimedBy: text("claimed_by"),
+  priority: text("priority").notNull().default("normal"),
+  closeReason: text("close_reason"),
   createdAt: timestamp("created_at", {withTimezone:true}).notNull().defaultNow(),
   closedAt: timestamp("closed_at", {withTimezone:true})
 }, t => ({guildStatusIndex:index("tickets_guild_status_idx").on(t.guildId,t.status)}));
+
+export const ticketTranscripts = pgTable("ticket_transcripts", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  ticketId: uuid("ticket_id").notNull(),
+  guildId: text("guild_id").notNull(),
+  channelId: text("channel_id").notNull(),
+  transcript: text("transcript").notNull(),
+  closedBy: text("closed_by").notNull(),
+  createdAt: timestamp("created_at", {withTimezone:true}).notNull().defaultNow()
+}, t => ({ticketCreatedIndex:index("ticket_transcripts_ticket_created_idx").on(t.ticketId,t.createdAt)}));
+
+export const giveaways = pgTable("giveaways", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  guildId: text("guild_id").notNull(),
+  channelId: text("channel_id").notNull(),
+  messageId: text("message_id"),
+  prize: text("prize").notNull(),
+  winnerCount: integer("winner_count").notNull().default(1),
+  endsAt: timestamp("ends_at", {withTimezone:true}).notNull(),
+  status: text("status").notNull().default("active"),
+  createdBy: text("created_by").notNull(),
+  winners: jsonb("winners").notNull().default(sql`'[]'::jsonb`),
+  createdAt: timestamp("created_at", {withTimezone:true}).notNull().defaultNow(),
+  endedAt: timestamp("ended_at", {withTimezone:true})
+}, t => ({activeEndsIndex:index("giveaways_active_ends_idx").on(t.status,t.endsAt)}));
+
+export const giveawayEntries = pgTable("giveaway_entries", {
+  giveawayId: uuid("giveaway_id").notNull(),
+  userId: text("user_id").notNull(),
+  joinedAt: timestamp("joined_at", {withTimezone:true}).notNull().defaultNow()
+}, t => ({entryUnique:uniqueIndex("giveaway_entries_giveaway_user_unique").on(t.giveawayId,t.userId)}));
+
+export const orders = pgTable("orders", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  guildId: text("guild_id").notNull(),
+  userId: text("user_id").notNull(),
+  product: text("product").notNull(),
+  status: text("status").notNull().default("pending"),
+  notes: text("notes").notNull().default(""),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at", {withTimezone:true}).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", {withTimezone:true}).notNull().defaultNow()
+}, t => ({guildUserCreatedIndex:index("orders_guild_user_created_idx").on(t.guildId,t.userId,t.createdAt)}));
 
 
 export const ticketCategories = pgTable("ticket_categories", {

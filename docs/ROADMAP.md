@@ -36,13 +36,26 @@ A feature is complete only when its UI/API/worker path, tenant isolation, Discor
 - [ ] Add tests and verify end-to-end action authorization and role hierarchy
 - [ ] Add channel, role and member pickers using live Discord guild resources
 - [ ] Add moderation purge/bulk actions, bot-permission diagnostics and confirmation dialogs
-- [ ] Add ticket transcripts, claim/assign, staff notes, close reasons and richer reopen controls
+- [x] Add ticket transcript persistence, claim/status/close controls, participant management, rename and AI-assisted summary/reply drafts (staff notes and reopen flow remain future work)
 - [ ] Add custom-command response editing, visual slash-command builder and response variables
 - [ ] Add a generative AI support agent with provider configuration, staff handoff, consent and usage budgets
 - [ ] Add member/role/channel live pickers and searchable pagination in the dashboard
 - [ ] Extend rate limits across dashboard APIs and add broader abuse controls
 - [ ] Expand audit coverage to all Discord-side events and settings writes
 - [ ] Add MCP connection-specific fine-grained tool selection and admin approval UX
+
+## Manager bot feature port
+- [x] Port server bootstrap, role verification, ticket department setup and modal intake
+- [x] Port ticket claim/waiting/resolved/close lifecycle and transcript persistence to Neon
+- [x] Port self-role menu builder with protected-role and role-hierarchy checks
+- [x] Port giveaway entry buttons, scheduled winner selection and reroll
+- [x] Port order records, status updates and Verified Customer role assignment
+- [x] Port warning, timeout, purge, channel trap, anti-invite, mass-mention and message-burst moderation
+- [x] Port welcome banners/templates and server metadata backup export
+- [x] Add optional OpenAI-compatible ticket drafting, knowledge-channel Q&A and owner-only MCP tool agent
+- [ ] Run CI/typecheck and test every component workflow against a real Discord test server before enabling production intents
+- [ ] Add staff notes and ticket reopen controls
+- [ ] Add richer order/customer dashboard screens and giveaway management UI
 
 ## Phase 3 — Complete bot modules
 - [ ] XP levels, leaderboards, rewards and per-server cooldowns

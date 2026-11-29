@@ -11,6 +11,8 @@ import { startJobProcessor } from "./jobs/processor";
 import { discord as client, ensureConnected } from "./client";
 import { handleMcpHttpRequest } from "./http";
 import { createServer as createMcpServer } from "./server";
+import { registerManagerInteractions, registerManagerMessageEvents, startManagerJobs } from "./features/managerFeatures.js";
+import { registerManagerAiEvents } from "./features/managerAi.js";
 
 // The MCP modules and 1964 event handlers share one Discord Gateway client.
 
@@ -72,9 +74,13 @@ client.once(Events.ClientReady, readyClient => {
 registerGuildCreate(client);
 registerInteractionCreate(client);
 registerMessageCreate(client);
+registerManagerInteractions(client);
+registerManagerMessageEvents(client);
+registerManagerAiEvents(client);
 if (privilegedIntents.guildMembers) registerGuildMemberEvents(client);
 
 const stopJobs = startJobProcessor(client);
+const stopManagerJobs = startManagerJobs(client);
 let shuttingDown = false;
 
 async function shutdown(signal: string): Promise<void> {
@@ -82,6 +88,7 @@ async function shutdown(signal: string): Promise<void> {
   shuttingDown = true;
   console.info(`[shutdown] received ${signal}`);
   stopJobs();
+  stopManagerJobs();
   client.destroy();
   await new Promise<void>(resolve => healthServer.close(() => resolve()));
   await closeDb().catch(error => console.error("[shutdown] database close failed", error));
@@ -94,6 +101,7 @@ process.on("SIGTERM", () => void shutdown("SIGTERM"));
 ensureConnected().catch(async error => {
   console.error("[startup] Discord login failed", error);
   stopJobs();
+  stopManagerJobs();
   healthServer.close();
   await closeDb().catch(() => undefined);
   process.exit(1);

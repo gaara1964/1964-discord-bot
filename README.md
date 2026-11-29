@@ -67,19 +67,49 @@ The bundled tool modules are adapted from [PaSympa/discord-mcp](https://github.c
 
 A compatible client config generally needs the URL and an `Authorization: Bearer ...` header. The dashboard generates a ready-to-copy example. Client configuration formats vary; use a client that supports remote Streamable HTTP MCP and custom headers. Never paste a connection token into a public repository or shared conversation. Revoke it immediately if it is exposed.
 
-## Community automation
+## Bot command and feature set
 
-The dashboard exposes the following server-scoped builders:
+The Render worker now ports the command and event workflows from the companion [1964-1 manager bot](https://github.com/gaara1964/1964-1) into the existing discord.js + Neon runtime. The Python bot is not launched as a second Gateway process and its local SQLite database is not used. The Vercel dashboard, OAuth, REST APIs, job queue, audit log and remote MCP endpoint remain in place.
 
-- **Tickets:** create departments with separate Discord parent categories, support roles, emojis and opening instructions; publish a multi-button panel; manage open tickets.
-- **Self-service roles:** publish up to 25 role buttons per panel. Pressing a button toggles the role. Roles with dangerous staff permissions are rejected.
-- **Onboarding:** configure welcome/goodbye message templates and up to 20 join auto-roles.
-- **Customer replies:** create exact, contains or starts-with trigger rules, template placeholders and per-member cooldowns.
-- **Member and staff commands:** `/help`, `/support`, `/report`, `/suggest`, `/rules`, `/userinfo`, `/avatar`, `/rank`, `/clear`, `/slowmode`, `/lock`, `/unlock`, and `/announce`, alongside the basic status/configuration commands.
+### Server setup and onboarding
 
-Template placeholders: `{user}`, `{mention}`, `{server}`, `{memberCount}`, and (for message-triggered replies) `{channel}`.
+- `/setup_server` creates or verifies the standard Support, Moderator, Member, Verified Customer and Unverified roles; ticket and staff categories; public/staff channels; default ticket departments; a ticket panel; verification and self-role menus.
+- `/welcome_setup` and `/welcome_test` configure and preview welcome banners/templates. The existing dashboard welcome/goodbye and join auto-role settings continue to work.
+- The verification button removes the configured Unverified role and assigns Member. New members can receive Unverified automatically when the Server Members intent is enabled.
 
-Automatic keyword replies are rule-based templates, not generative AI conversations. A true AI support agent still needs an AI provider, privacy policy, usage limits and a separate reply-generation workflow.
+### Ticketing
+
+- `/ticket_setup`, `/ticket_option_add`, `/ticket_option_remove`, `/ticket_options`, and `/ticket_panel` configure and publish dropdown-based departments.
+- Ticket intake uses a modal for subject, details and up to three department-specific questions.
+- Staff controls include claim, waiting, resolved and close; staff can add/remove participants, rename a ticket and view recent conversation content.
+- Closing stores a transcript in Neon and, when a ticket log channel is configured, posts a downloadable transcript file.
+- `/ticket_summary` shows recent discussion. `/ticket_ai_reply` can draft a reply when the AI module and provider key are enabled.
+- The prior dashboard ticket categories and existing `/support` and `/ticket-panel` routes remain supported.
+
+### Roles, giveaways and customer orders
+
+- `/selfrole_category_add/remove`, `/selfrole_role_add/remove`, and `/role_panel` build multi-select self-role menus. Staff-level, managed, @everyone and hierarchy-protected roles are rejected.
+- `/giveaway_create` publishes button-entry giveaways; the worker selects winners at the configured end time. `/giveaway_reroll` selects new winners for an ended giveaway.
+- `/order_create`, `/order_status` and `/customer_add` create/update Neon-backed order records and assign the Verified Customer role.
+
+### Moderation and server operations
+
+- `/warn`, `/timeout`, `/purge` write moderation records or apply the matching action.
+- AutoMod supports configured banned words, Discord invite links, mass mentions and message bursts. Configured trap channels can apply a per-channel timeout, with role immunity.
+- `/lock channel` and `/lock unlock` manage a single channel. `/lock lockdown` and `/lock unlockall` require a second confirmation button before applying a server-wide change.
+- `/backup_create` exports channel and role metadata as JSON. It is not a full server restore and does not include message history or all channel permissions/integrations.
+- `/announce` remains available for staff announcements. Existing report, suggestion, info, rank, clear, slowmode and rules commands are retained.
+
+### AI assistant and owner operator (optional)
+
+- Configure a public help channel with `/set_chat_channel` and reference channels with `/ai_context_channels`. Members can ask questions by mentioning 1964 or in the configured chat channel. This member-facing assistant has no Discord administration tools.
+- The private owner operator responds to configured owner IDs in DMs, direct mentions or the configured prefix. It can use the existing Discord MCP tool registry through the same Gateway client.
+- Destructive tool calls are not exposed to the model until the owner resends the request beginning with `CONFIRM`.
+- The AI ticket summary/reply helpers and both chat modes require an OpenAI-compatible provider key. Without it, normal bot commands continue to work.
+
+Optional worker variables: `BOT_OWNER_IDS` (comma-separated Discord user IDs), `AI_API_KEY` (or `OPENAI_API_KEY`), `AI_BASE_URL`, `AI_MODEL`, and `AI_AGENT_PREFIX`. The default provider endpoint may incur provider charges; a compatible local endpoint can be configured instead.
+
+Automatic keyword support replies configured in the dashboard remain rule-based templates and do not require an AI provider.
 
 ## Quick start (local development)
 

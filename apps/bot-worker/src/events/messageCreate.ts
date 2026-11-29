@@ -1,4 +1,4 @@
-import { Events, type Client, type Message, type TextChannel } from "discord.js";
+import { Events, PermissionFlagsBits, type Client, type Message, type TextChannel } from "discord.js";
 import { getDb, guildSettings, customCommands, autoResponses } from "@1964/database";
 import { and, eq, sql } from "drizzle-orm";
 
@@ -34,22 +34,25 @@ export function registerMessageCreate(client: Client): void {
         return;
       }
 
-      if (config.automodEnabled && message.content) {
+      // Dashboard blockedTerms remain in the original message pipeline so a
+      // blocked message cannot trigger a customer auto-response.
+      if (config.automodEnabled && message.content && !message.member?.permissions.has(PermissionFlagsBits.ManageMessages)) {
         const settings = (config.settings ?? {}) as GuildConfig;
-        const blocked = (settings.blockedTerms ?? [])
-          .filter(term => typeof term === "string" && term.trim().length > 0)
-          .find(term => message.content.toLowerCase().includes(term.toLowerCase()));
-        if (blocked && message.member?.permissions.has("ManageMessages") !== true) {
-          if (message.deletable) await message.delete();
+        const terms = Array.isArray(settings.blockedTerms) ? settings.blockedTerms.filter(Boolean) : [];
+        const matched = terms.find(term => message.content.toLowerCase().includes(term.toLowerCase()));
+        if (matched) {
+          if (message.deletable) await message.delete().catch(() => undefined);
           if (config.logChannelId) {
             const log = await message.guild.channels.fetch(config.logChannelId).catch(() => null);
             if (log?.isTextBased() && "send" in log) {
-              await (log as TextChannel).send({content:`AutoMod removed a message from <@${message.author.id}> (blocked term matched).`}).catch(() => undefined);
+              await (log as TextChannel).send("AutoMod removed a blocked-term message from <@" + message.author.id + "> in <#" + message.channel.id + ">.")
+                .catch(() => undefined);
             }
           }
           return;
         }
       }
+
 
       // Trigger-based customer replies are configured in the dashboard.
       // Only the most specific matching rule replies to one message.
