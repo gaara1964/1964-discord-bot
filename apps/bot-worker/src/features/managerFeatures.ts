@@ -16,6 +16,7 @@ type Settings = Record<string, unknown>;
 type SelfRoleCategory = { key: string; label: string; placeholder: string; roleIds: string[] };
 type TicketQuestionMap = Record<string, string[]>;
 type Giveaway = typeof giveaways.$inferSelect;
+const spamWindows = new Map<string, number[]>();
 
 const MANAGER = [
   new SlashCommandBuilder().setName("setup_server").setDescription("Create standard 1964 roles, channels and panels.").setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
@@ -296,6 +297,7 @@ async function setupServer(interaction: ChatInputCommandInteraction) {
   const unverifiedRole = await ensureRole(guild, "Unverified");
   const ticketCategory = await ensureCategory(guild, "TICKETS");
   const staffCategory = await ensureCategory(guild, "STAFF ONLY");
+  if (staffCategory.type !== ChannelType.GuildCategory) throw new Error("The staff category could not be created.");
   await staffCategory.permissionOverwrites.edit(guild.roles.everyone, { ViewChannel: false });
   await staffCategory.permissionOverwrites.edit(support, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true });
   await staffCategory.permissionOverwrites.edit(moderator, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true });
@@ -619,8 +621,10 @@ export async function handleManagerCommand(interaction: ChatInputCommandInteract
         return true;
       }
       const category = categories.find(c => c.key === key);
-      const role = interaction.options.getRole("role", true);
+      const selectedRole = interaction.options.getRole("role", true);
+      const role = await guild.roles.fetch(selectedRole.id).catch(() => null);
       if (!category) { await interaction.reply({ content: "Self-role category not found.", ephemeral: true }); return true; }
+      if (!role) { await interaction.reply({ content: "That role no longer exists.", ephemeral: true }); return true; }
       if (name === "selfrole_role_add") {
         const blocked = [
           PermissionFlagsBits.Administrator, PermissionFlagsBits.ManageGuild, PermissionFlagsBits.ManageRoles,
@@ -690,7 +694,10 @@ export async function handleManagerCommand(interaction: ChatInputCommandInteract
       const channelId = typeof settings.orderChannelId === "string" ? settings.orderChannelId : "";
       if (channelId) {
         const channel = await guild.channels.fetch(channelId).catch(() => null);
-        if (channel?.isTextBased() && "send" in channel) await (channel as TextChannel).send("New order " + order.id + " for <@" + user.id + ">: **" + product + "**", { allowedMentions: { users: [user.id] } });
+        if (channel?.isTextBased() && "send" in channel) await (channel as TextChannel).send({
+          content: "New order " + order.id + " for <@" + user.id + ">: **" + product + "**",
+          allowedMentions: { users: [user.id] }
+        });
       }
       await interaction.reply({ content: "Order created: " + order.id + " for <@" + user.id + ">.", ephemeral: true });
       return true;
@@ -790,8 +797,10 @@ export async function handleManagerCommand(interaction: ChatInputCommandInteract
       const [channels, roles] = await Promise.all([guild.channels.fetch(), guild.roles.fetch()]);
       const backup = {
         guildId: guild.id, guildName: guild.name, createdAt: new Date().toISOString(),
-        channels: [...channels.values()].filter(Boolean).map(c => ({ id: c.id, name: c.name, type: c.type, parentId: "parentId" in c ? c.parentId : null })),
-        roles: [...roles.values()].filter(Boolean).map(r => ({ id: r.id, name: r.name, color: r.hexColor, permissions: r.permissions.bitfield.toString(), position: r.position }))
+        channels: [...channels.values()].filter((channel): channel is NonNullable<typeof channel> => channel !== null)
+          .map(channel => ({ id: channel.id, name: channel.name, type: channel.type, parentId: "parentId" in channel ? channel.parentId : null })),
+        roles: [...roles.values()].filter((role): role is NonNullable<typeof role> => role !== null)
+          .map(role => ({ id: role.id, name: role.name, color: role.hexColor, permissions: role.permissions.bitfield.toString(), position: role.position }))
       };
       await interaction.editReply({
         content: "Metadata backup created. This export does not contain message history, channel overwrites, integrations, or a one-click restore.",
@@ -973,7 +982,6 @@ export function registerManagerInteractions(client: Client): void {
           reason: "Ticket opened by " + interaction.user.tag
         });
         const subject = interaction.fields.getTextInputValue("subject");
-        const categoryKey = Object.keys(keyMap).find(key => keyMap[key] === category.id);
         const priorities = (settings.ticketPriorities && typeof settings.ticketPriorities === "object" ? settings.ticketPriorities : {}) as Record<string, string>;
         const priority = categoryKey && priorities[categoryKey] ? priorities[categoryKey] : "normal";
         const [ticket] = await getDb().insert(tickets).values({
