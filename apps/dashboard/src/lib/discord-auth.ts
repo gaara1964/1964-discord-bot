@@ -85,8 +85,51 @@ export async function getDiscordSession(): Promise<DiscordSession | null> {
   const value = store.get(SESSION_COOKIE)?.value;
   if (!value) return null;
   const session = unseal<DiscordSession>(value);
-  if (!session || !session.userId || !session.accessToken || !session.refreshToken || session.expiresAt <= Date.now()) return null;
-  return session;
+  if (!session || !session.userId || !session.accessToken || !session.refreshToken) {
+    store.delete(SESSION_COOKIE);
+    return null;
+  }
+
+  // Refresh before the short-lived Discord access token expires. Discord rotates
+  // refresh tokens, so both tokens and the new expiration are re-sealed together.
+  if (session.expiresAt > Date.now() + 90_000) return session;
+  const clientId = process.env.DISCORD_CLIENT_ID;
+  const clientSecret = process.env.DISCORD_CLIENT_SECRET;
+  if (!clientId || !clientSecret) return null;
+
+  try {
+    const body = new URLSearchParams({
+      client_id: clientId,
+      client_secret: clientSecret,
+      grant_type: "refresh_token",
+      refresh_token: session.refreshToken
+    });
+    const response = await fetch(`${DISCORD_API}/oauth2/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body,
+      cache: "no-store"
+    });
+    if (!response.ok) {
+      store.delete(SESSION_COOKIE);
+      return null;
+    }
+    const token = await response.json() as {
+      access_token: string;
+      refresh_token: string;
+      expires_in: number;
+    };
+    const refreshed: DiscordSession = {
+      ...session,
+      accessToken: token.access_token,
+      refreshToken: token.refresh_token,
+      expiresAt: Date.now() + token.expires_in * 1000
+    };
+    await setDiscordSession(refreshed);
+    return refreshed;
+  } catch {
+    return null;
+  }
 }
 
 export async function exchangeDiscordCode(code: string): Promise<DiscordSession> {
