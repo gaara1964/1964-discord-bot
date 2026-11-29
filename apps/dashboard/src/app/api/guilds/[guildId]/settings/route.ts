@@ -86,7 +86,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     }
     if ("autoRoleIds" in incoming) {
       if (!Array.isArray(incoming.autoRoleIds) || incoming.autoRoleIds.length > 20 ||
-          incoming.autoRoleIds.some(id => typeof id !== "string" || !/^\\d{15,22}$/.test(id))) {
+          incoming.autoRoleIds.some(id => typeof id !== "string" || !/^[0-9]{15,22}$/.test(id))) {
         return NextResponse.json({ error: "autoRoleIds must contain up to 20 valid Discord role IDs." }, { status: 400 });
       }
       safe.autoRoleIds = [...new Set(incoming.autoRoleIds as string[])];
