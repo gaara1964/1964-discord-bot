@@ -1060,7 +1060,9 @@ export function registerManagerMessageEvents(client: Client): void {
       }
       if (!config?.automodEnabled) return;
       const content = message.content.toLowerCase();
-      const blockedTerms = Array.isArray(settings.bannedWords) ? (settings.bannedWords as string[]).filter(Boolean) : [];
+      const dashboardTerms = Array.isArray(settings.blockedTerms) ? settings.blockedTerms as string[] : [];
+      const configuredBanned = Array.isArray(settings.bannedWords) ? settings.bannedWords as string[] : [];
+      const blockedTerms = [...new Set([...dashboardTerms, ...configuredBanned].filter(term => typeof term === "string" && term.trim().length > 0))];
       const hasBlocked = blockedTerms.some(term => content.includes(term.toLowerCase()));
       const blockedInvites = settings.blockedInvites === true && /discord\.gg\/|discord\.com\/invite\//i.test(content);
       const mentionLimit = Math.max(1, Math.min(30, Number(settings.maxMentionsPerMessage) || 6));
@@ -1070,6 +1072,11 @@ export function registerManagerMessageEvents(client: Client): void {
       const window = (spamWindows.get(key) || []).filter(time => now - time <= 10_000);
       window.push(now);
       spamWindows.set(key, window);
+      if (spamWindows.size > 10_000) {
+        for (const [windowKey, values] of spamWindows) {
+          if (!values.length || now - values[values.length - 1] > 60_000) spamWindows.delete(windowKey);
+        }
+      }
       const maxMessages = Math.max(2, Math.min(30, Number(settings.maxMessagesPer10Seconds) || 7));
       const spam = window.length > maxMessages;
       const reason = hasBlocked ? "banned word/link" : blockedInvites ? "Discord invites are not allowed" : massMention ? "mass mention" : spam ? "spam detected" : "";
