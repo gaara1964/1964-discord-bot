@@ -13,8 +13,8 @@ const histories = new Map<string, ChatMessage[]>();
 
 function aiConfig() {
   const apiKey = process.env.AI_API_KEY || process.env.OPENAI_API_KEY || "";
-  const baseUrl = (process.env.AI_BASE_URL || process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "");
-  const model = process.env.AI_MODEL || process.env.OPENAI_MODEL || "gpt-4.1-mini";
+  const baseUrl = (process.env.AI_BASE_URL || process.env.OPENAI_BASE_URL || "https://integrate.api.nvidia.com/v1").replace(/\/$/, "");
+  const model = process.env.AI_MODEL || process.env.OPENAI_MODEL || "minimaxai/minimax-m3";
   return { apiKey, baseUrl, model };
 }
 
