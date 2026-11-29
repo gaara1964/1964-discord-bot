@@ -1,5 +1,6 @@
 import {
   Events,
+  EmbedBuilder,
   PermissionFlagsBits,
   type Client,
   type GuildMember,
@@ -13,11 +14,13 @@ type ExperienceSettings = {
   autoRoleIds?: string[];
   welcomeMessage?: string;
   goodbyeMessage?: string;
+  welcomeBannerUrl?: string;
 };
 
 function renderTemplate(template: string, member: GuildMember | PartialGuildMember): string {
   return template
     .replaceAll("{user}", member.user.username)
+    .replaceAll("{member}", `<@${member.id}>`)
     .replaceAll("{mention}", `<@${member.id}>`)
     .replaceAll("{server}", member.guild.name)
     .replaceAll("{memberCount}", String(member.guild.memberCount))
@@ -64,8 +67,12 @@ export function registerGuildMemberEvents(client: Client): void {
               : "Welcome {mention} to **{server}**! You are member #{memberCount}.",
             member
           );
+          const embed = new EmbedBuilder().setColor(0x5865f2).setDescription(message);
+          if (typeof settings.welcomeBannerUrl === "string" && /^https:\/\//i.test(settings.welcomeBannerUrl)) {
+            embed.setImage(settings.welcomeBannerUrl);
+          }
           await (channel as TextChannel).send({
-            content: message,
+            embeds: [embed],
             allowedMentions: { users: [member.id] }
           });
         }
