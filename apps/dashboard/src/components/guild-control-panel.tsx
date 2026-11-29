@@ -23,7 +23,7 @@ type AuditLog = { id: string; actorUserId: string | null; action: string; target
 
 const nav = [
   ["overview","Overview","◫"],["moderation","Moderation","⚒"],["server","Server tools","◈"],
-  ["welcome","Welcome & AutoMod","✳"],["tickets","Tickets & support","▤"],["commands","Custom commands","⌘"],["modules","Modules","◉"]
+  ["welcome","Welcome & AutoMod","✳"],["tickets","Tickets & support","▤"],["commands","Custom commands","⌘"],["audit","Audit log","≡"],["modules","Modules","◉"]
 ] as const;
 type Tab = typeof nav[number][0];
 
@@ -74,7 +74,7 @@ export function GuildControlPanel({guildId,guildName,guildIcon}:{guildId:string;
   const load=useCallback(async()=>{
     setLoading(true);setError("");
     try {
-      const [s,c,m,t]=await Promise.all([
+      const [s,c,m,t,audit]=await Promise.all([
         api(`/api/guilds/${guildId}/settings`),api(`/api/guilds/${guildId}/custom-commands`),
         api(`/api/guilds/${guildId}/moderation`),api(`/api/guilds/${guildId}/tickets`),
         api(`/api/guilds/${guildId}/audit-logs`)
