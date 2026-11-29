@@ -79,8 +79,8 @@ function requiredPermission(action: string): bigint {
   if (action === "warn" || action === "timeout" || action === "untimeout") return PermissionFlagsBits.ModerateMembers;
   if (action === "kick") return PermissionFlagsBits.KickMembers;
   if (action === "ban") return PermissionFlagsBits.BanMembers;
-  if (action === "create_channel" || action === "delete_channel" || action === "ticket_panel") return PermissionFlagsBits.ManageChannels;
-  if (action === "create_role" || action === "assign_role" || action === "remove_role") return PermissionFlagsBits.ManageRoles;
+  if (action === "create_channel" || action === "edit_channel" || action === "delete_channel" || action === "ticket_panel") return PermissionFlagsBits.ManageChannels;
+  if (action === "create_role" || action === "edit_role" || action === "assign_role" || action === "remove_role") return PermissionFlagsBits.ManageRoles;
   if (action === "rename_server") return PermissionFlagsBits.ManageGuild;
   throw new Error(`Unsupported administration action: ${action}`);
 }
@@ -195,6 +195,37 @@ async function processAdminAction(payload:Record<string,unknown>, client:Client)
     await guild.edit({ name, reason: `Renamed from 1964 dashboard by ${actorUserId}` });
     targetId = guild.id;
     metadata = { action, name };
+  } else if (action === "edit_channel") {
+    const channelId = String(payload.channelId ?? "");
+    const channel = await guild.channels.fetch(channelId);
+    if (!channel) throw new Error("Channel not found.");
+    const name = payload.name ? String(payload.name) : undefined;
+    const topic = payload.topic ? String(payload.topic) : undefined;
+    if (name) await channel.setName(name, reason);
+    if (topic) {
+      if (!("setTopic" in channel) || typeof channel.setTopic !== "function") {
+        throw new Error("This channel type does not support a topic.");
+      }
+      await channel.setTopic(topic, reason);
+    }
+    targetId = channelId;
+    metadata = { action, channelId, name: name ?? null, topicChanged: Boolean(topic) };
+  } else if (action === "edit_role") {
+    const roleId = String(payload.roleId ?? "");
+    const role = await guild.roles.fetch(roleId);
+    if (!role || role.managed || role.id === guild.id) throw new Error("This role cannot be edited.");
+    if (!role.editable) throw new Error("The bot's highest role must be above the selected role.");
+    if (actor.id !== guild.ownerId && !actor.permissions.has(PermissionFlagsBits.Administrator) &&
+        role.comparePositionTo(actor.roles.highest) >= 0) {
+      throw new Error("Your highest role must be above the selected role.");
+    }
+    const name = payload.name ? String(payload.name).trim() : undefined;
+    const color = payload.color ? Number.parseInt(String(payload.color).slice(1), 16) : undefined;
+    if (name && (name.length < 1 || name.length > 100)) throw new Error("Role name must be 1–100 characters.");
+    if (color !== undefined && (!Number.isInteger(color) || color < 0 || color > 0xffffff)) throw new Error("Invalid role color.");
+    await role.edit({ ...(name ? { name } : {}), ...(color !== undefined ? { color } : {}) }, reason);
+    targetId = roleId;
+    metadata = { action, roleId, name: name ?? null, color: color ?? null };
   } else if (action === "delete_channel") {
     const channelId = String(payload.channelId ?? "");
     const channel = await guild.channels.fetch(channelId);
