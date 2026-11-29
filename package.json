@@ -1,0 +1,22 @@
+{
+  "name": "1964-discord-platform",
+  "private": true,
+  "packageManager": "pnpm@9.15.4",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev:worker": "pnpm --filter @1964/bot-worker dev",
+    "start:worker": "pnpm --filter @1964/bot-worker start",
+    "dev:dashboard": "pnpm --filter @1964/dashboard dev",
+    "build": "pnpm --filter @1964/bot-worker typecheck && pnpm --filter @1964/dashboard build",
+    "typecheck": "pnpm --filter @1964/bot-worker typecheck && pnpm --filter @1964/dashboard typecheck",
+    "db:migrate": "pnpm --filter @1964/database migrate",
+    "bot:register": "pnpm --filter @1964/bot-worker register"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.0",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3"
+  }
+}
