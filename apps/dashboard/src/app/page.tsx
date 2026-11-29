@@ -8,7 +8,7 @@ const features = [
 ];
 
 export default function HomePage() {
-  const inviteUrl = "https://discord.com/oauth2/authorize?client_id=1576398408309018825&permissions=1125899906842623&integration_type=0&scope=bot%20applications.commands";
+  const inviteUrl = "https://discord.com/oauth2/authorize?client_id=1576398408309018825&permissions=1099780189238&integration_type=0&scope=bot%20applications.commands";
   return <main className="shell">
     <nav className="nav">
       <a className="brand" href="/"><span className="brand-mark">19</span><span>1964</span></a>
