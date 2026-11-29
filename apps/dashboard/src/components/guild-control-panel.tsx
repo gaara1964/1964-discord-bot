@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import type { FormEvent } from "react";
 
 type GuildSettings = {
   prefix: string;
@@ -18,6 +19,7 @@ type GuildSettings = {
 type Command = { id: string; name: string; response: string; enabled: boolean };
 type ModCase = { id: string; targetUserId: string; moderatorUserId: string; action: string; reason: string | null; createdAt: string };
 type Ticket = { id: string; channelId: string | null; ownerUserId: string; status: string; subject: string | null; createdAt: string };
+type AuditLog = { id: string; actorUserId: string | null; action: string; targetId: string | null; metadata: Record<string, unknown>; createdAt: string };
 
 const nav = [
   ["overview","Overview","◫"],["moderation","Moderation","⚒"],["server","Server tools","◈"],
@@ -31,6 +33,7 @@ export function GuildControlPanel({guildId,guildName,guildIcon}:{guildId:string;
   const [commands,setCommands]=useState<Command[]>([]);
   const [cases,setCases]=useState<ModCase[]>([]);
   const [tickets,setTickets]=useState<Ticket[]>([]);
+  const [auditLogs,setAuditLogs]=useState<AuditLog[]>([]);
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState("");
@@ -39,6 +42,13 @@ export function GuildControlPanel({guildId,guildName,guildIcon}:{guildId:string;
   const [commandName,setCommandName]=useState("");
   const [commandResponse,setCommandResponse]=useState("");
   const [modAction,setModAction]=useState("warn");
+  const [roleAction,setRoleAction]=useState("assign_role");
+  const [editChannelId,setEditChannelId]=useState("");
+  const [editChannelName,setEditChannelName]=useState("");
+  const [editChannelTopic,setEditChannelTopic]=useState("");
+  const [editRoleId,setEditRoleId]=useState("");
+  const [editRoleName,setEditRoleName]=useState("");
+  const [editRoleColor,setEditRoleColor]=useState("#8b5cf6");
   const [targetUserId,setTargetUserId]=useState("");
   const [reason,setReason]=useState("");
   const [duration,setDuration]=useState("3600");
@@ -66,10 +76,11 @@ export function GuildControlPanel({guildId,guildName,guildIcon}:{guildId:string;
     try {
       const [s,c,m,t]=await Promise.all([
         api(`/api/guilds/${guildId}/settings`),api(`/api/guilds/${guildId}/custom-commands`),
-        api(`/api/guilds/${guildId}/moderation`),api(`/api/guilds/${guildId}/tickets`)
+        api(`/api/guilds/${guildId}/moderation`),api(`/api/guilds/${guildId}/tickets`),
+        api(`/api/guilds/${guildId}/audit-logs`)
       ]);
       const next=s.settings as GuildSettings;
-      setSettings(next);setCommands(c.commands);setCases(m.cases);setTickets(t.tickets);
+      setSettings(next);setCommands(c.commands);setCases(m.cases);setTickets(t.tickets);setAuditLogs(audit.logs);
       setBlockedTerms(((next.settings?.blockedTerms as string[]|undefined)||[]).join("\n"));
       setSupportRoleId(String(next.settings?.ticketSupportRoleId||""));
       setTicketCategoryId(String(next.settings?.ticketCategoryId||""));
@@ -153,7 +164,7 @@ export function GuildControlPanel({guildId,guildName,guildIcon}:{guildId:string;
           <div className="metric-card"><span>MODERATION CASES</span><strong>{cases.length}</strong><small>Latest 50 records</small></div>
           <div className="metric-card"><span>SUPPORT TICKETS</span><strong>{tickets.filter(t=>t.status==="open").length}</strong><small>Currently open</small></div>
           <div className="panel-card span-all"><div className="card-title"><div><span className="admin-kicker">QUICK ACCESS</span><h2>Server operations</h2></div><span className="muted-pill">BOT ONLINE</span></div>
-            <div className="quick-actions"><button onClick={()=>setTab("moderation")}>Open moderation <b>↗</b></button><button onClick={()=>setTab("tickets")}>Manage support tickets <b>↗</b></button><button onClick={()=>setTab("server")}>Create server resources <b>↗</b></button><button onClick={()=>setTab("commands")}>Build a custom command <b>↗</b></button></div>
+            <div className="quick-actions"><button onClick={()=>setTab("moderation")}>Open moderation <b>↗</b></button><button onClick={()=>setTab("tickets")}>Manage support tickets <b>↗</b></button><button onClick={()=>setTab("server")}>Create server resources <b>↗</b></button><button onClick={()=>setTab("commands")}>Build a custom command <b>↗</b></button><button onClick={()=>setTab("audit")}>Review audit log <b>↗</b></button></div>
           </div>
           <div className="panel-card span-all"><div className="card-title"><div><span className="admin-kicker">MODULE STATUS</span><h2>Feature switches</h2></div></div>
             <div className="module-list">{[
@@ -208,9 +219,9 @@ export function GuildControlPanel({guildId,guildName,guildIcon}:{guildId:string;
             <div className="card-title"><div><span className="admin-kicker">ROLE MANAGEMENT</span><h2>Create a role</h2><p>New roles start with no special permissions. Configure their permissions and position in Discord after creation.</p></div></div>
             <label>Role name<input value={roleName} onChange={e=>setRoleName(e.target.value)} placeholder="Moderator" required/></label><button className="primary-button" disabled={busy||Boolean(jobId)}>Create role</button>
           </form>
-          <form className="panel-card form-stack" onSubmit={e=>{e.preventDefault();void queueAction({action:modAction,targetUserId:memberForRole,roleId,reason});}}>
+          <form className="panel-card form-stack" onSubmit={e=>{e.preventDefault();void queueAction({action:roleAction,targetUserId:memberForRole,roleId,reason});}}>
             <div className="card-title"><div><span className="admin-kicker">MEMBER ROLES</span><h2>Assign or remove a role</h2></div></div>
-            <label>Operation<select value={modAction} onChange={e=>setModAction(e.target.value)}><option value="assign_role">Assign role</option><option value="remove_role">Remove role</option></select></label>
+            <label>Operation<select value={roleAction} onChange={e=>setRoleAction(e.target.value)}><option value="assign_role">Assign role</option><option value="remove_role">Remove role</option></select></label>
             <label>Member user ID<input value={memberForRole} onChange={e=>setMemberForRole(e.target.value)} required/></label>
             <label>Role ID<input value={roleId} onChange={e=>setRoleId(e.target.value)} required/></label>
             <label>Reason<input value={reason} onChange={e=>setReason(e.target.value)}/></label><button className="primary-button" disabled={busy||Boolean(jobId)}>Submit role change</button>
@@ -218,6 +229,20 @@ export function GuildControlPanel({guildId,guildName,guildIcon}:{guildId:string;
           <form className="panel-card form-stack" onSubmit={e=>{e.preventDefault();void queueAction({action:"rename_server",name:rename,reason:"Changed from 1964 dashboard"});}}>
             <div className="card-title"><div><span className="admin-kicker">GUILD SETTINGS</span><h2>Rename server</h2></div></div>
             <label>Server name<input value={rename} onChange={e=>setRename(e.target.value)} required maxLength={100}/></label><button className="primary-button" disabled={busy||Boolean(jobId)}>Rename server</button>
+          </form>
+          <form className="panel-card form-stack" onSubmit={e=>{e.preventDefault();void queueAction({action:"edit_channel",channelId:editChannelId,name:editChannelName||undefined,topic:editChannelTopic||undefined});}}>
+            <div className="card-title"><div><span className="admin-kicker">CHANNEL EDITOR</span><h2>Rename channel or update topic</h2></div></div>
+            <label>Channel ID<input value={editChannelId} onChange={e=>setEditChannelId(e.target.value)} required/></label>
+            <label>New name<input value={editChannelName} onChange={e=>setEditChannelName(e.target.value)} placeholder="Leave blank to keep current"/></label>
+            <label>New topic<input value={editChannelTopic} onChange={e=>setEditChannelTopic(e.target.value)} maxLength={1024} placeholder="Leave blank to keep current"/></label>
+            <button className="primary-button" disabled={busy||Boolean(jobId)}>Save channel changes</button>
+          </form>
+          <form className="panel-card form-stack" onSubmit={e=>{e.preventDefault();void queueAction({action:"edit_role",roleId:editRoleId,name:editRoleName||undefined,color:editRoleColor});}}>
+            <div className="card-title"><div><span className="admin-kicker">ROLE EDITOR</span><h2>Update role appearance</h2><p>Bot and actor role hierarchy are checked when the action runs.</p></div></div>
+            <label>Role ID<input value={editRoleId} onChange={e=>setEditRoleId(e.target.value)} required/></label>
+            <label>New role name<input value={editRoleName} onChange={e=>setEditRoleName(e.target.value)} placeholder="Leave blank to keep current"/></label>
+            <label>Role color (hex)<input value={editRoleColor} onChange={e=>setEditRoleColor(e.target.value)} placeholder="#8b5cf6"/></label>
+            <button className="primary-button" disabled={busy||Boolean(jobId)}>Save role changes</button>
           </form>
           <form className="panel-card form-stack" onSubmit={e=>{e.preventDefault();void queueAction({action:"delete_channel",channelId,reason:"Deleted from 1964 dashboard"});}}>
             <div className="card-title"><div><span className="admin-kicker">DESTRUCTIVE ACTION</span><h2>Delete a channel</h2><p>This cannot be undone. Check the channel ID carefully before submitting.</p></div></div>
@@ -241,6 +266,9 @@ export function GuildControlPanel({guildId,guildName,guildIcon}:{guildId:string;
           </div>
         </div>}
 
+        {tab==="audit"&&<div className="panel-card"><div className="card-title"><div><span className="admin-kicker">SERVER ACTIVITY</span><h2>Administration audit log</h2><p>Recent changes requested through the 1964 control panel and bot workflows.</p></div><button className="text-button" onClick={()=>void load()}>Refresh</button></div>
+          <div className="data-table"><div className="table-head"><span>ACTION</span><span>OPERATOR</span><span>TARGET</span><span>DATE</span></div>{auditLogs.map(log=><div className="table-row" key={log.id}><b>{log.action.toUpperCase()}</b><span>{log.actorUserId||"System"}</span><span>{log.targetId||"—"}</span><span>{new Date(log.createdAt).toLocaleString()}</span></div>)}{auditLogs.length===0&&<p className="empty-inline">No audit events have been recorded yet.</p>}</div>
+        </div>}
         {tab==="commands"&&<div className="section-stack">
           <form className="panel-card form-stack" onSubmit={createCommand}>
             <div className="card-title"><div><span className="admin-kicker">COMMAND BUILDER</span><h2>Create a custom command</h2><p>Members will invoke it as <code>{settings.prefix}command</code>. Requires Message Content Intent.</p></div></div>
