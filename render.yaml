@@ -1,12 +1,13 @@
 services:
-  - type: worker
+  - type: web
     name: 1964-bot-worker
     runtime: node
-    plan: starter
+    plan: free
     region: singapore
     branch: main
-    buildCommand: corepack enable && pnpm install
+    buildCommand: corepack enable && pnpm install --no-frozen-lockfile
     startCommand: pnpm --filter @1964/bot-worker start
+    healthCheckPath: /healthz
     autoDeploy: true
     envVars:
       - key: DISCORD_TOKEN
