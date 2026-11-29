@@ -193,6 +193,17 @@ async function handleMemberQuestion(message: Message, guild: NonNullable<Message
   await sendLong(message, answer);
 }
 
+export async function generateTicketAssist(task: "summary" | "reply", conversation: string): Promise<string> {
+  const system = task === "summary"
+    ? "Summarize this private customer support ticket for staff. Extract the issue, facts supplied, actions already taken, unanswered questions, and recommended next step. Do not invent details."
+    : "Draft a polite, accurate customer support reply based only on the ticket transcript. Never invent pricing, payment confirmation, delivery status, refunds, or policy promises. Ask for missing information when needed.";
+  const response = await completion([
+    { role: "system", content: system },
+    { role: "user", content: conversation.slice(0, 12000) }
+  ]);
+  return response.content || "No AI assistance was generated.";
+}
+
 export function registerManagerAiEvents(client: Client): void {
   client.on(Events.MessageCreate, async message => {
     if (message.author.bot || !message.content || !client.user) return;
