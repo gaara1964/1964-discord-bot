@@ -205,18 +205,39 @@ async function ticketSelectPayload(guildId: string) {
     components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select)]
   };
 }
+function buildRoleComponents(guild: NonNullable<ChatInputCommandInteraction["guild"]>, categories: SelfRoleCategory[]) {
+  const rows: ActionRowBuilder<any>[] = [new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId("1964:manager-verify").setLabel("Verify Me").setEmoji("✅").setStyle(ButtonStyle.Success)
+  )];
+  for (const category of categories.slice(0, 4)) {
+    const options = category.roleIds.slice(0, 25).map(id => {
+      const role = guild.roles.cache.get(id);
+      return role ? { label: role.name.slice(0, 100), value: role.id } : null;
+    }).filter((item): item is { label: string; value: string } => Boolean(item));
+    if (!options.length) continue;
+    const select = new StringSelectMenuBuilder().setCustomId("1964:manager-role:" + category.key)
+      .setPlaceholder(category.placeholder.slice(0, 100)).setMinValues(0).setMaxValues(options.length).addOptions(options);
+    rows.push(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select));
+  }
+  return rows;
+}
+
 async function setupServer(interaction: ChatInputCommandInteraction) {
   const guild = interaction.guild!;
   await interaction.deferReply({ ephemeral: true });
   const support = await ensureRole(guild, "Support");
   const moderator = await ensureRole(guild, "Moderator");
-  await ensureRole(guild, "Member");
+  const memberRole = await ensureRole(guild, "Member");
   await ensureRole(guild, "Verified Customer");
+  const unverifiedRole = await ensureRole(guild, "Unverified");
   const ticketCategory = await ensureCategory(guild, "TICKETS");
   const staffCategory = await ensureCategory(guild, "STAFF ONLY");
   await staffCategory.permissionOverwrites.edit(guild.roles.everyone, { ViewChannel: false });
   await staffCategory.permissionOverwrites.edit(support, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true });
   await staffCategory.permissionOverwrites.edit(moderator, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true });
+  if (guild.members.me) await staffCategory.permissionOverwrites.edit(guild.members.me, {
+    ViewChannel: true, SendMessages: true, ReadMessageHistory: true, ManageChannels: true, ManageMessages: true
+  });
   const names = ["ticket-panel", "roles", "announcements", "products", "bot-chat", "ticket-logs", "staff-dashboard", "mod-logs", "order-management", "bot-memory", "bot-instructions", "bot-knowledge"];
   const created: Record<string, string> = {};
   for (const name of names) {
@@ -230,8 +251,28 @@ async function setupServer(interaction: ChatInputCommandInteraction) {
     aiMemoryChannelId: created["bot-memory"], aiInstructionChannelId: created["bot-instructions"],
     aiKnowledgeChannelId: created["bot-knowledge"], botChatChannelId: created["bot-chat"],
     welcomeMessage: "Welcome {member} to **{server}**! You are member #{memberCount}.",
-    blockedInvites: true, maxMentionsPerMessage: 6, maxMessagesPer10Seconds: 7
+    blockedInvites: true, maxMentionsPerMessage: 6, maxMessagesPer10Seconds: 7,
+    autoRoleIds: [...new Set([...(Array.isArray(settings.autoRoleIds) ? settings.autoRoleIds as string[] : []), unverifiedRole.id])],
+    selfRoleCategories: [
+      { key: "notifications", label: "Notification Roles", placeholder: "Choose the alerts you want", roleIds: [] },
+      { key: "games", label: "Gaming Roles", placeholder: "Choose your games", roleIds: [] },
+      { key: "regions", label: "Region Roles", placeholder: "Choose your region", roleIds: [] }
+    ]
   });
+  const selfRoleGroups = [
+    ["notifications", ["Announcements", "Deals Alerts", "Giveaway Alerts", "Tournament Alerts"]],
+    ["games", ["Valorant", "Fortnite", "Minecraft", "GTA", "Call of Duty"]],
+    ["regions", ["Asia", "Europe", "North America"]]
+  ] as const;
+  const selfRoleCategories = settings.selfRoleCategories as SelfRoleCategory[];
+  for (const [key, roleNames] of selfRoleGroups) {
+    const category = selfRoleCategories.find(item => item.key === key);
+    if (!category) continue;
+    for (const roleName of roleNames) {
+      const role = await ensureRole(guild, roleName);
+      if (!category.roleIds.includes(role.id)) category.roleIds.push(role.id);
+    }
+  }
   await saveSettings(guild.id, settings, {
     ticketsEnabled: true, automodEnabled: true,
     welcomeChannelId: created["announcements"], logChannelId: created["mod-logs"]
@@ -255,7 +296,17 @@ async function setupServer(interaction: ChatInputCommandInteraction) {
     const payload = await ticketSelectPayload(guild.id);
     if (payload.components[0].components.length) await panel.send(payload);
   }
-  await interaction.editReply("1964 setup completed. Created or verified core roles, ticket/staff categories, 12 channels, ticket departments and a ticket panel. Review the role hierarchy and channel permissions before opening the server.");
+  const roleChannel = await guild.channels.fetch(created["roles"]);
+  if (roleChannel?.isTextBased() && "send" in roleChannel) {
+    const components = buildRoleComponents(guild, settings.selfRoleCategories as SelfRoleCategory[]);
+    await roleChannel.send({
+      embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle("Verify and choose your roles")
+        .setDescription("Press Verify Me to unlock the member channels. You can also choose notification, gaming, and region roles.")
+        .setFooter({ text: "1964 • Self-service roles" })],
+      components
+    });
+  }
+  await interaction.editReply("1964 setup completed. Created or verified core roles, ticket/staff categories, public/staff channels, default ticket departments, a ticket panel, verification button and self-role menus. Review the bot role hierarchy and channel permissions before opening the server.");
 }
 async function logCase(guildId: string, targetUserId: string, moderatorUserId: string, action: string, reason: string) {
   await getDb().insert(moderationCases).values({ guildId, targetUserId, moderatorUserId, action, reason });
@@ -442,28 +493,12 @@ export async function handleManagerCommand(interaction: ChatInputCommandInteract
     if (name === "role_panel") {
       const settings = await getSettings(guild.id);
       const categories = Array.isArray(settings.selfRoleCategories) ? settings.selfRoleCategories as SelfRoleCategory[] : [];
-      const options = categories.slice(0, 5).map(category => {
-        const roleOptions = category.roleIds.slice(0, 25).map(id => {
-          const role = guild.roles.cache.get(id);
-          return role ? { label: role.name.slice(0, 100), value: role.id } : null;
-        }).filter((v): v is { label: string; value: string } => Boolean(v));
-        if (!roleOptions.length) return null;
-        return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-          new StringSelectMenuBuilder().setCustomId("1964:manager-role:" + category.key)
-            .setPlaceholder(category.placeholder.slice(0, 100)).setMinValues(0).setMaxValues(roleOptions.length).addOptions(roleOptions)
-        );
-      }).filter((v): v is ActionRowBuilder<StringSelectMenuBuilder> => Boolean(v));
+      const options = buildRoleComponents(guild, categories);
       const destination = interaction.options.getChannel("channel");
       const channel = await guild.channels.fetch(destination?.id ?? interaction.channelId).catch(() => null);
-      if (!options.length || !channel?.isTextBased() || !("send" in channel)) {
+      if (options.length < 2 || !channel?.isTextBased() || !("send" in channel)) {
         await interaction.reply({ content: "Create role categories and add valid roles before publishing.", ephemeral: true }); return true;
       }
-      await (channel as TextChannel).send({
-        embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle("Choose your roles")
-          .setDescription(categories.map(c => "**" + c.label + "** — " + c.placeholder).join("\n"))
-          .setFooter({ text: "1964 • Select again to update your choices" })],
-        components: options
-      });
       await interaction.reply({ content: "Role menus published in <#" + channel.id + ">.", ephemeral: true });
       return true;
     }
