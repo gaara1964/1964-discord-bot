@@ -22,14 +22,19 @@ A feature is complete only when its UI/API/worker path, tenant isolation, Discor
 - [x] Ticket settings, panel publishing, private channel creation and close button
 - [x] Custom command create/enable/disable/delete
 - [x] Audit log API and viewer
-- [ ] Finish OAuth configuration with Discord Client Secret and verify sign-in end-to-end
+- [x] Remote MCP endpoint based on MIT-licensed discord.js MCP modules
+- [x] Guild-scoped, hashed MCP credentials with read/admin scopes, expiry and revocation
+- [x] MCP tools for existing Discord operations and 1964 ticket records
+- [x] MCP audit logging and per-connection request limits
+- [x] Discord OAuth sign-in verified in the dashboard
 - [ ] Add tests and verify end-to-end action authorization and role hierarchy
 - [ ] Add channel, role and member pickers using live Discord guild resources
 - [ ] Add moderation purge/bulk actions, bot-permission diagnostics and confirmation dialogs
 - [ ] Add ticket transcripts, claim/assign, staff notes, close reasons and reopen controls
 - [ ] Add custom-command response editing, slash-command builder and response variables
-- [ ] Add API rate limits and abuse controls, especially around destructive actions
+- [ ] Extend rate limits across dashboard APIs and add broader abuse controls
 - [ ] Expand audit coverage to all Discord-side events and settings writes
+- [ ] Add MCP connection-specific fine-grained tool selection and admin approval UX
 
 ## Phase 3 — Complete bot modules
 - [ ] XP levels, leaderboards, rewards and per-server cooldowns

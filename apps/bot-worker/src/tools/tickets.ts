@@ -1,5 +1,4 @@
 import { and, desc, eq } from "drizzle-orm";
-import { ChannelType, PermissionFlagsBits } from "discord.js";
 import { z } from "zod";
 import { getDb, tickets as ticketRows } from "@1964/database";
 import { discord } from "../client.js";

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb, mcpConnections, auditLogs } from "@1964/database";
 import { checkGuildAccess } from "@/lib/discord-auth";
