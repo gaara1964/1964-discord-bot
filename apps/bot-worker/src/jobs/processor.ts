@@ -1,7 +1,11 @@
-import { sql } from "drizzle-orm";
-import { ChannelType, type Client } from "discord.js";
+import { sql, eq } from "drizzle-orm";
+import {
+  ChannelType,
+  PermissionFlagsBits,
+  type Client,
+  type GuildMember
+} from "discord.js";
 import { getDb, moderationCases, auditLogs, guildSettings } from "@1964/database";
-import { eq } from "drizzle-orm";
 import { ticketPanelMessage } from "../components/ticket-ui";
 
 type ClaimedJob = { id:string; queue:string; payload:Record<string,unknown>; attempts:number; max_attempts:number };
@@ -71,13 +75,44 @@ async function processJob(job:ClaimedJob,client:Client):Promise<void> {
   throw new Error(`Unsupported job queue: ${job.queue}`);
 }
 
+function requiredPermission(action: string): bigint {
+  if (action === "warn" || action === "timeout" || action === "untimeout") return PermissionFlagsBits.ModerateMembers;
+  if (action === "kick") return PermissionFlagsBits.KickMembers;
+  if (action === "ban") return PermissionFlagsBits.BanMembers;
+  if (action === "create_channel" || action === "delete_channel" || action === "ticket_panel") return PermissionFlagsBits.ManageChannels;
+  if (action === "create_role" || action === "assign_role" || action === "remove_role") return PermissionFlagsBits.ManageRoles;
+  if (action === "rename_server") return PermissionFlagsBits.ManageGuild;
+  throw new Error(`Unsupported administration action: ${action}`);
+}
+
+async function authorizeActor(guildId: string, actorUserId: string, action: string, client: Client): Promise<GuildMember> {
+  if (!/^\d{15,22}$/.test(actorUserId)) throw new Error("Missing or invalid dashboard operator ID.");
+  const guild = await client.guilds.fetch(guildId);
+  const actor = await guild.members.fetch(actorUserId).catch(() => null);
+  if (!actor) throw new Error("The dashboard operator is no longer a member of this server.");
+  if (actor.id !== guild.ownerId && !actor.permissions.has(PermissionFlagsBits.Administrator)) {
+    const permission = requiredPermission(action);
+    if (!actor.permissions.has(permission)) throw new Error("Your Discord role no longer has permission to perform this action.");
+  }
+  return actor;
+}
+
+function assertTargetBelowActor(actor: GuildMember, target: GuildMember, guildOwnerId: string): void {
+  if (target.id === guildOwnerId) throw new Error("The server owner cannot be targeted by this action.");
+  if (actor.id !== guildOwnerId && actor.roles.highest.comparePositionTo(target.roles.highest) <= 0) {
+    throw new Error("Your highest role must be above the target member's highest role.");
+  }
+}
+
 async function processAdminAction(payload:Record<string,unknown>, client:Client):Promise<void> {
   const guildId = String(payload.guildId ?? "");
   const actorUserId = String(payload.actorUserId ?? "");
   const action = String(payload.action ?? "");
   const reason = String(payload.reason ?? "No reason provided").slice(0, 500);
   if (!guildId || !action) throw new Error("admin_action requires guildId and action");
+
   const guild = await client.guilds.fetch(guildId);
+  const actor = await authorizeActor(guildId, actorUserId, action, client);
   let targetId: string | null = null;
   let metadata: Record<string,unknown> = { action, reason };
 
@@ -85,24 +120,32 @@ async function processAdminAction(payload:Record<string,unknown>, client:Client)
     const userId = String(payload.targetUserId ?? "");
     if (!/^\d{15,22}$/.test(userId)) throw new Error("A valid target user ID is required.");
     targetId = userId;
-    const member = action === "ban" ? null : await guild.members.fetch(userId).catch(() => null);
+    const member = await guild.members.fetch(userId).catch(() => null);
+
     if (action !== "ban" && !member) throw new Error("Member is not in this server.");
+    if (member) assertTargetBelowActor(actor, member, guild.ownerId);
+
     let expiresAt: Date | null = null;
     if (action === "warn") {
-      await member?.send({ content: `You have received a warning in **${guild.name}**. Reason: ${reason}` }).catch(() => undefined);
+      await member!.send({ content: `You have received a warning in **${guild.name}**. Reason: ${reason}` }).catch(() => undefined);
     } else if (action === "timeout") {
       const seconds = Number(payload.durationSeconds);
       if (!Number.isInteger(seconds) || seconds < 60 || seconds > 2_419_200) throw new Error("Timeout duration must be from 60 seconds to 28 days.");
+      if (!member!.moderatable) throw new Error("The bot's highest role must be above the target and it needs Moderate Members permission.");
       await member!.timeout(seconds * 1000, reason);
       expiresAt = new Date(Date.now() + seconds * 1000);
       metadata.durationSeconds = seconds;
     } else if (action === "untimeout") {
+      if (!member!.moderatable) throw new Error("The bot cannot moderate this member because of role hierarchy or permissions.");
       await member!.timeout(null, reason);
     } else if (action === "kick") {
+      if (!member!.kickable) throw new Error("The bot cannot kick this member because of role hierarchy or permissions.");
       await member!.kick(reason);
     } else if (action === "ban") {
+      if (member && !member.bannable) throw new Error("The bot cannot ban this member because of role hierarchy or permissions.");
       await guild.members.ban(userId, { reason });
     }
+
     await getDb().insert(moderationCases).values({
       guildId, targetUserId: userId, moderatorUserId: actorUserId,
       action, reason, expiresAt
@@ -110,6 +153,7 @@ async function processAdminAction(payload:Record<string,unknown>, client:Client)
   } else if (action === "create_channel") {
     const name = String(payload.name ?? "");
     const channelType = String(payload.channelType ?? "");
+    if (!name || !["text","voice","category"].includes(channelType)) throw new Error("Invalid channel name or type.");
     const type = channelType === "voice" ? ChannelType.GuildVoice
       : channelType === "category" ? ChannelType.GuildCategory : ChannelType.GuildText;
     const parentId = payload.parentId ? String(payload.parentId) : undefined;
@@ -120,9 +164,11 @@ async function processAdminAction(payload:Record<string,unknown>, client:Client)
     targetId = created.id;
     metadata = { action, name, channelType };
   } else if (action === "create_role") {
-    const name = String(payload.name ?? "");
+    const name = String(payload.name ?? "").trim();
+    if (!name || name.length > 100) throw new Error("Role name must be 1–100 characters.");
     const created = await guild.roles.create({
-      name, reason: `Created from 1964 dashboard by ${actorUserId}`
+      name, permissions: [],
+      reason: `Created from 1964 dashboard by ${actorUserId}`
     });
     targetId = created.id;
     metadata = { action, name };
@@ -131,14 +177,22 @@ async function processAdminAction(payload:Record<string,unknown>, client:Client)
     const roleId = String(payload.roleId ?? "");
     if (!/^\d{15,22}$/.test(userId) || !/^\d{15,22}$/.test(roleId)) throw new Error("Valid member and role IDs are required.");
     const member = await guild.members.fetch(userId);
-    if (action === "assign_role") await member.roles.add(roleId, reason);
-    else await member.roles.remove(roleId, reason);
+    assertTargetBelowActor(actor, member, guild.ownerId);
+    const role = await guild.roles.fetch(roleId);
+    if (!role || role.managed || role.id === guild.id) throw new Error("This role cannot be assigned or removed.");
+    if (!role.editable) throw new Error("The bot's highest role must be above the selected role.");
+    if (actor.id !== guild.ownerId && !actor.permissions.has(PermissionFlagsBits.Administrator) &&
+        role.comparePositionTo(actor.roles.highest) >= 0) {
+      throw new Error("Your highest role must be above the selected role.");
+    }
+    if (action === "assign_role") await member.roles.add(role, reason);
+    else await member.roles.remove(role, reason);
     targetId = userId;
     metadata = { action, roleId, reason };
   } else if (action === "rename_server") {
     const name = String(payload.name ?? "").trim();
     if (name.length < 2 || name.length > 100) throw new Error("Server name must be 2–100 characters.");
-    await guild.edit({ name });
+    await guild.edit({ name, reason: `Renamed from 1964 dashboard by ${actorUserId}` });
     targetId = guild.id;
     metadata = { action, name };
   } else if (action === "delete_channel") {
