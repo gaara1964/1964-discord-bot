@@ -6,6 +6,7 @@ import {
   type TextChannel
 } from "discord.js";
 import { and, eq } from "drizzle-orm";
+import { generateTicketAssist } from "./managerAi.js";
 import {
   getDb, guildSettings, ticketCategories, tickets, ticketTranscripts,
   giveaways, giveawayEntries, orders, moderationCases, auditLogs
@@ -106,6 +107,8 @@ const MANAGER = [
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels)
     .addStringOption(o => o.setName("name").setDescription("New channel name").setRequired(true).setMaxLength(80)),
   new SlashCommandBuilder().setName("ticket_summary").setDescription("Show a summary of recent ticket messages.")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels),
+  new SlashCommandBuilder().setName("ticket_ai_reply").setDescription("Generate a suggested customer reply for this ticket.")
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels),
   new SlashCommandBuilder().setName("backup_create").setDescription("Export channel and role metadata as JSON.")
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
@@ -626,9 +629,20 @@ export async function handleManagerCommand(interaction: ChatInputCommandInteract
         await interaction.reply({ content: (name === "ticket_add_user" ? "Added " : "Removed ") + "<@" + user.id + "> " + (name === "ticket_add_user" ? "to" : "from") + " this ticket.", ephemeral: true });
         return true;
       }
-      const batch = channel?.isTextBased() && "messages" in channel ? await channel.messages.fetch({ limit: 40 }) : null;
-      const summary = batch ? [...batch.values()].reverse().map(m => m.author.username + ": " + (m.content || "[attachment/embed]")).join("\n") : "";
-      await interaction.reply({ content: "**Ticket summary**\n" + (summary.slice(0, 1700) || "No messages found."), ephemeral: true });
+      const batch = channel?.isTextBased() && "messages" in channel ? await channel.messages.fetch({ limit: 60 }) : null;
+      const conversation = batch ? [...batch.values()].reverse().map(m => "[" + m.createdAt.toISOString() + "] " + m.author.username + ": " + (m.content || "[attachment/embed]")).join("\n") : "";
+      const [guildConfig] = await db.select().from(guildSettings).where(eq(guildSettings.guildId, guild.id)).limit(1);
+      if (guildConfig?.aiEnabled && process.env.AI_API_KEY) {
+        try {
+          const assist = await generateTicketAssist(name === "ticket_ai_reply" ? "reply" : "summary", conversation);
+          await interaction.reply({ content: (name === "ticket_ai_reply" ? "**Suggested customer reply**\n" : "**AI ticket summary**\n") + assist.slice(0, 1800), ephemeral: true });
+        } catch {
+          await interaction.reply({ content: "AI ticket assistance is unavailable. Enable the AI module and check AI_API_KEY.\n\n" + conversation.slice(0, 1200), ephemeral: true });
+        }
+      } else {
+        await interaction.reply({ content: (name === "ticket_ai_reply" ? "**Ticket conversation**\n" : "**Ticket summary (recent messages)**\n") + (conversation.slice(0, 1700) || "No messages found.") +
+          "\n\nAI ticket assistance is optional. Enable the AI module and configure AI_API_KEY to generate drafts.", ephemeral: true });
+      }
       return true;
     }
     if (name === "backup_create") {
