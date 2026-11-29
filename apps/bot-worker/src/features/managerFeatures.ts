@@ -31,7 +31,13 @@ const MANAGER = [
     .addStringOption(o => o.setName("label").setDescription("Visible department name").setRequired(true).setMaxLength(80))
     .addStringOption(o => o.setName("description").setDescription("Ticket opening instructions").setRequired(true).setMaxLength(500))
     .addStringOption(o => o.setName("emoji").setDescription("Department emoji").setRequired(false).setMaxLength(20))
-    .addStringOption(o => o.setName("questions").setDescription("Optional questions separated with | (up to 3)").setRequired(false).setMaxLength(500)),
+    .addStringOption(o => o.setName("priority").setDescription("Ticket priority").setRequired(false).addChoices(
+      { name: "Low", value: "low" }, { name: "Normal", value: "normal" },
+      { name: "High", value: "high" }, { name: "Urgent", value: "urgent" }
+    ))
+    .addRoleOption(o => o.setName("staff_role").setDescription("Optional department-specific support role").setRequired(false))
+    .addChannelOption(o => o.setName("category").setDescription("Optional parent category for this department").addChannelTypes(ChannelType.GuildCategory).setRequired(false))
+    .addStringOption(o => o.setName("questions").setDescription("Questions separated with | (up to 3)").setRequired(false).setMaxLength(500)),
   new SlashCommandBuilder().setName("ticket_option_remove").setDescription("Remove a ticket department by key.")
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
     .addStringOption(o => o.setName("key").setDescription("Department key").setRequired(true)),
@@ -194,13 +200,20 @@ async function ticketSelectPayload(guildId: string) {
   const categories = await getDb().select().from(ticketCategories).where(and(
     eq(ticketCategories.guildId, guildId), eq(ticketCategories.enabled, true)
   ));
+  const settings = await getSettings(guildId);
+  const keys = (settings.ticketOptionKeys && typeof settings.ticketOptionKeys === "object" ? settings.ticketOptionKeys : {}) as Record<string, string>;
+  const priorities = (settings.ticketPriorities && typeof settings.ticketPriorities === "object" ? settings.ticketPriorities : {}) as Record<string, string>;
   const select = new StringSelectMenuBuilder().setCustomId("1964:manager-ticket:select")
     .setPlaceholder("Choose a support department").setMinValues(1).setMaxValues(1)
-    .addOptions(categories.slice(0, 25).map(category => ({
-      label: category.name.slice(0, 100), value: category.id,
-      description: (category.description || "Open a private ticket").slice(0, 100),
-      emoji: category.emoji || "🎫"
-    })));
+    .addOptions(categories.slice(0, 25).map(category => {
+      const key = Object.keys(keys).find(item => keys[item] === category.id);
+      const priority = key && priorities[key] ? priorities[key] : "normal";
+      return {
+        label: category.name.slice(0, 100), value: category.id,
+        description: (category.description || "Open a private ticket").slice(0, 70) + " • " + priority.toUpperCase(),
+        emoji: category.emoji || "🎫"
+      };
+    }));
   return {
     embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle("1964 Support")
       .setDescription("Select a department. 1964 will open a private channel for your request.")
@@ -223,6 +236,19 @@ function buildRoleComponents(guild: NonNullable<ChatInputCommandInteraction["gui
     rows.push(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select));
   }
   return rows;
+}
+
+async function refreshTicketPanel(guild: NonNullable<ChatInputCommandInteraction["guild"]>): Promise<void> {
+  const settings = await getSettings(guild.id);
+  const channelId = typeof settings.ticketPanelChannelId === "string" ? settings.ticketPanelChannelId : "";
+  const messageId = typeof settings.ticketPanelMessageId === "string" ? settings.ticketPanelMessageId : "";
+  if (!channelId || !messageId) return;
+  const channel = await guild.channels.fetch(channelId).catch(() => null);
+  if (!channel?.isTextBased() || !("messages" in channel)) return;
+  const message = await channel.messages.fetch(messageId).catch(() => null);
+  if (!message) return;
+  const payload = await ticketSelectPayload(guild.id);
+  await message.edit(payload).catch(() => undefined);
 }
 
 async function setupServer(interaction: ChatInputCommandInteraction) {
@@ -405,7 +431,10 @@ export async function handleManagerCommand(interaction: ChatInputCommandInteract
       const label = interaction.options.getString("label", true);
       const description = interaction.options.getString("description", true);
       const emoji = interaction.options.getString("emoji") || "🎫";
-      const questions = (interaction.options.getString("questions") || "").split("|").map(v => v.trim()).filter(Boolean).slice(0, 3);
+      const priority = interaction.options.getString("priority") || "normal";
+      const staffRole = interaction.options.getRole("staff_role");
+      const selectedCategory = interaction.options.getChannel("category");
+      const questions = (interaction.options.getString("questions") || "What do you need help with?|Extra details, proof, or order ID").split("|").map(v => v.trim()).filter(Boolean).slice(0, 3);
       const settings = await getSettings(guild.id);
       const keys = (settings.ticketOptionKeys && typeof settings.ticketOptionKeys === "object" ? settings.ticketOptionKeys : {}) as Record<string, string>;
       const oldId = keys[key];
@@ -414,20 +443,33 @@ export async function handleManagerCommand(interaction: ChatInputCommandInteract
         const [old] = await db.select().from(ticketCategories).where(and(eq(ticketCategories.id, oldId), eq(ticketCategories.guildId, guild.id))).limit(1);
         if (old) {
           categoryId = old.id;
-          await db.update(ticketCategories).set({ name: label, description, emoji, enabled: true, updatedAt: new Date() }).where(eq(ticketCategories.id, old.id));
+          await db.update(ticketCategories).set({
+            name: label, description, emoji, enabled: true,
+            supportRoleId: staffRole?.id ?? (typeof settings.ticketSupportRoleId === "string" ? settings.ticketSupportRoleId : null),
+            categoryChannelId: selectedCategory?.id ?? (typeof settings.ticketCategoryId === "string" ? settings.ticketCategoryId : null),
+            updatedAt: new Date()
+          }).where(eq(ticketCategories.id, old.id));
         }
       }
       if (!categoryId) {
-        const [created] = await db.insert(ticketCategories).values({ guildId: guild.id, name: label, description, emoji, enabled: true }).returning({ id: ticketCategories.id });
+        const [created] = await db.insert(ticketCategories).values({
+          guildId: guild.id, name: label, description, emoji, enabled: true,
+          supportRoleId: staffRole?.id ?? (typeof settings.ticketSupportRoleId === "string" ? settings.ticketSupportRoleId : null),
+          categoryChannelId: selectedCategory?.id ?? (typeof settings.ticketCategoryId === "string" ? settings.ticketCategoryId : null)
+        }).returning({ id: ticketCategories.id });
         categoryId = created.id;
       }
       keys[key] = categoryId;
       settings.ticketOptionKeys = keys;
+      const priorities = (settings.ticketPriorities && typeof settings.ticketPriorities === "object" ? settings.ticketPriorities : {}) as Record<string, string>;
+      priorities[key] = priority;
+      settings.ticketPriorities = priorities;
       const questionMap = (settings.ticketQuestions && typeof settings.ticketQuestions === "object" ? settings.ticketQuestions : {}) as TicketQuestionMap;
       questionMap[key] = questions;
       settings.ticketQuestions = questionMap;
       await saveSettings(guild.id, settings, { ticketsEnabled: true });
-      await interaction.reply({ content: "Ticket department **" + label + "** saved with " + questions.length + " optional question(s).", ephemeral: true });
+      await refreshTicketPanel(guild);
+      await interaction.reply({ content: "Ticket department **" + label + "** saved (priority: " + priority + ") with " + questions.length + " intake question(s).", ephemeral: true });
       return true;
     }
     if (name === "ticket_option_remove") {
@@ -439,7 +481,11 @@ export async function handleManagerCommand(interaction: ChatInputCommandInteract
       await db.delete(ticketCategories).where(and(eq(ticketCategories.id, id), eq(ticketCategories.guildId, guild.id)));
       delete keys[key];
       settings.ticketOptionKeys = keys;
+      const priorities = (settings.ticketPriorities && typeof settings.ticketPriorities === "object" ? settings.ticketPriorities : {}) as Record<string, string>;
+      delete priorities[key];
+      settings.ticketPriorities = priorities;
       await saveSettings(guild.id, settings);
+      await refreshTicketPanel(guild);
       await interaction.reply({ content: "Ticket department removed. Existing tickets are retained.", ephemeral: true });
       return true;
     }
@@ -832,9 +878,12 @@ export function registerManagerInteractions(client: Client): void {
           reason: "Ticket opened by " + interaction.user.tag
         });
         const subject = interaction.fields.getTextInputValue("subject");
+        const categoryKey = Object.keys(keyMap).find(key => keyMap[key] === category.id);
+        const priorities = (settings.ticketPriorities && typeof settings.ticketPriorities === "object" ? settings.ticketPriorities : {}) as Record<string, string>;
+        const priority = categoryKey && priorities[categoryKey] ? priorities[categoryKey] : "normal";
         const [ticket] = await getDb().insert(tickets).values({
           guildId: interaction.guildId, channelId: channel.id, ownerUserId: interaction.user.id,
-          categoryId: category.id, status: "open", subject
+          categoryId: category.id, status: "open", subject, priority
         }).returning({ id: tickets.id });
         const answerLines = ["**Subject:** " + subject, "**Details:** " + interaction.fields.getTextInputValue("details")];
         for (let i = 0; i < configuredQuestions.length; i++) {
@@ -848,7 +897,7 @@ export function registerManagerInteractions(client: Client): void {
           new ButtonBuilder().setCustomId("1964:manager-ticket:close:" + ticket.id).setLabel("Close").setEmoji("🔒").setStyle(ButtonStyle.Danger)
         );
         await channel.send({
-          content: ["Welcome <@" + interaction.user.id + ">.", "**Department:** " + category.name,
+          content: ["Welcome <@" + interaction.user.id + ">.", "**Department:** " + category.name + " • Priority: **" + priority.toUpperCase() + "**",
             supportRoleId ? "<@&" + supportRoleId + "> a new ticket needs attention." : "The support team will reply shortly.",
             category.description, answerLines.join("\n"), "Ticket reference: " + ticket.id].join("\n\n"),
           components: [controls], allowedMentions: { users: [interaction.user.id], roles: supportRoleId ? [supportRoleId] : [] }
