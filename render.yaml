@@ -1,0 +1,21 @@
+services:
+  - type: worker
+    name: 1964-bot-worker
+    runtime: node
+    plan: starter
+    region: singapore
+    branch: main
+    buildCommand: corepack enable && pnpm install
+    startCommand: pnpm --filter @1964/bot-worker start
+    autoDeploy: true
+    envVars:
+      - key: DISCORD_TOKEN
+        sync: false
+      - key: DISCORD_CLIENT_ID
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: ENABLE_GUILD_MEMBERS_INTENT
+        value: "false"
+      - key: ENABLE_MESSAGE_CONTENT_INTENT
+        value: "false"
