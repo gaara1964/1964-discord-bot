@@ -124,8 +124,8 @@ export async function getManagedGuilds(session: DiscordSession): Promise<Managed
   const installed = new Set(installedRows.map(row=>row.guildId));
   return userGuilds.filter(guild=>{
     const permissions=BigInt(guild.permissions||"0");
-    const administrator=(permissions&(1n<<3n))!==0n;
-    const manageGuild=(permissions&(1n<<5n))!==0n;
+    const administrator=(permissions&(BigInt(1)<<BigInt(3)))!==BigInt(0);
+    const manageGuild=(permissions&(BigInt(1)<<BigInt(5)))!==BigInt(0);
     return installed.has(guild.id)&&(guild.owner||administrator||manageGuild);
   });
 }
