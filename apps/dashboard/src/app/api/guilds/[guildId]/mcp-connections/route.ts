@@ -12,10 +12,10 @@ const MCP_ENDPOINT = "https://one964-bot-worker-b1t0.onrender.com/mcp";
 const READ_TOOLSETS = [
   "discovery", "messages", "channels", "permissions", "members",
   "roles", "moderation", "stats", "forums", "scheduled_events",
-  "invites", "polls", "tickets"
+  "invites", "polls", "tickets", "community"
 ];
 const ADMIN_TOOLSETS = [
-  ...READ_TOOLSETS, "screening", "webhooks"
+  ...READ_TOOLSETS, "screening", "webhooks", "dm"
 ];
 
 function validOrigin(request: NextRequest): boolean {

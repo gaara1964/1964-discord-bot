@@ -26,6 +26,7 @@ import invites from "./invites.js";
 import dm from "./dm.js";
 import polls from "./polls.js";
 import tickets from "./tickets.js";
+import community from "./community.js";
 
 /** Every toolset, keyed by the name used in the `DISCORD_MCP_TOOLSETS` env var. */
 const allToolsets: Record<string, ToolModule> = {
@@ -45,6 +46,7 @@ const allToolsets: Record<string, ToolModule> = {
   dm,
   polls,
   tickets,
+  community,
 };
 
 /**
