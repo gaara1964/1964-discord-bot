@@ -324,7 +324,11 @@ async function setupServer(interaction: ChatInputCommandInteraction) {
   const panel = await guild.channels.fetch(created["ticket-panel"]);
   if (panel?.isTextBased() && "send" in panel) {
     const payload = await ticketSelectPayload(guild.id);
-    if (payload.components[0].components.length) await panel.send(payload);
+    if (payload.components[0].components.length) {
+      const post = await panel.send(payload);
+      settings.ticketPanelChannelId = panel.id;
+      settings.ticketPanelMessageId = post.id;
+    }
   }
   const roleChannel = await guild.channels.fetch(created["roles"]);
   if (roleChannel?.isTextBased() && "send" in roleChannel) {
@@ -423,7 +427,11 @@ export async function handleManagerCommand(interaction: ChatInputCommandInteract
       const settings = await getSettings(guild.id);
       Object.assign(settings, { ticketPanelChannelId: panel.id, ticketLogChannelId: logs.id, ticketCategoryId: parent.id, ticketSupportRoleId: role.id });
       await saveSettings(guild.id, settings, { ticketsEnabled: true });
-      await interaction.reply({ content: "Ticket settings saved. Create departments with /ticket_option_add, then publish with /ticket_panel.", ephemeral: true });
+      const payload = await ticketSelectPayload(guild.id);
+      const post = await (panel as TextChannel).send(payload);
+      settings.ticketPanelMessageId = post.id;
+      await saveSettings(guild.id, settings, { ticketsEnabled: true });
+      await interaction.reply({ content: "Ticket system configured and panel published in <#" + panel.id + ">.", ephemeral: true });
       return true;
     }
     if (name === "ticket_option_add") {
@@ -491,7 +499,15 @@ export async function handleManagerCommand(interaction: ChatInputCommandInteract
     }
     if (name === "ticket_options") {
       const rows = await db.select().from(ticketCategories).where(eq(ticketCategories.guildId, guild.id));
-      await interaction.reply({ content: rows.length ? rows.map(row => (row.enabled ? "🟢 " : "⚪ ") + "**" + row.name + "** — " + row.description + " (" + row.id + ")").join("\n") : "No ticket departments are configured.", ephemeral: true });
+      const settings = await getSettings(guild.id);
+      const keys = (settings.ticketOptionKeys && typeof settings.ticketOptionKeys === "object" ? settings.ticketOptionKeys : {}) as Record<string, string>;
+      const priorities = (settings.ticketPriorities && typeof settings.ticketPriorities === "object" ? settings.ticketPriorities : {}) as Record<string, string>;
+      const lines = rows.map(row => {
+        const key = Object.keys(keys).find(item => keys[item] === row.id) || row.id.slice(0, 8);
+        const support = row.supportRoleId ? " • <@&" + row.supportRoleId + ">" : "";
+        return (row.enabled ? "🟢 " : "⚪ ") + "`" + key + "` **" + row.name + "** (" + (priorities[key] || "normal") + ")" + support + " — " + row.description;
+      });
+      await interaction.reply({ content: lines.join("\n") || "No ticket departments are configured.", ephemeral: true });
       return true;
     }
     if (name === "ticket_panel") {
@@ -500,7 +516,11 @@ export async function handleManagerCommand(interaction: ChatInputCommandInteract
       if (!channel?.isTextBased() || !("send" in channel)) { await interaction.reply({ content: "Choose a text channel.", ephemeral: true }); return true; }
       const payload = await ticketSelectPayload(guild.id);
       if (!payload.components[0].components.length) { await interaction.reply({ content: "Create at least one ticket department first.", ephemeral: true }); return true; }
-      await (channel as TextChannel).send(payload);
+      const post = await (channel as TextChannel).send(payload);
+      const settings = await getSettings(guild.id);
+      settings.ticketPanelChannelId = channel.id;
+      settings.ticketPanelMessageId = post.id;
+      await saveSettings(guild.id, settings);
       await interaction.reply({ content: "Ticket panel published in <#" + channel.id + ">.", ephemeral: true });
       return true;
     }
