@@ -1,10 +1,7 @@
 import { sql } from "drizzle-orm";
-import {
-  ChannelType,
-  PermissionFlagsBits,
-  type Client
-} from "discord.js";
-import { getDb, moderationCases, auditLogs } from "@1964/database";
+import { ChannelType, type Client } from "discord.js";
+import { getDb, moderationCases, auditLogs, guildSettings } from "@1964/database";
+import { eq } from "drizzle-orm";
 import { ticketPanelMessage } from "../components/ticket-ui";
 
 type ClaimedJob = { id:string; queue:string; payload:Record<string,unknown>; attempts:number; max_attempts:number };
@@ -36,7 +33,7 @@ export function startJobProcessor(client: Client): () => void {
 
       try {
         await processJob(job,client);
-        await getDb().execute(sql`UPDATE jobs SET status='completed',locked_until=NULL,updated_at=now() WHERE id=${job.id}`);
+        await getDb().execute(sql`UPDATE jobs SET status='completed',locked_until=NULL,updated_at=now(),last_error=NULL WHERE id=${job.id}`);
       } catch (error) {
         const message = error instanceof Error ? error.message.slice(0,2000) : "Unknown job error";
         if (job.attempts >= job.max_attempts) {
@@ -80,7 +77,6 @@ async function processAdminAction(payload:Record<string,unknown>, client:Client)
   const action = String(payload.action ?? "");
   const reason = String(payload.reason ?? "No reason provided").slice(0, 500);
   if (!guildId || !action) throw new Error("admin_action requires guildId and action");
-
   const guild = await client.guilds.fetch(guildId);
   let targetId: string | null = null;
   let metadata: Record<string,unknown> = { action, reason };
@@ -91,7 +87,6 @@ async function processAdminAction(payload:Record<string,unknown>, client:Client)
     targetId = userId;
     const member = action === "ban" ? null : await guild.members.fetch(userId).catch(() => null);
     if (action !== "ban" && !member) throw new Error("Member is not in this server.");
-
     let expiresAt: Date | null = null;
     if (action === "warn") {
       await member?.send({ content: `You have received a warning in **${guild.name}**. Reason: ${reason}` }).catch(() => undefined);
@@ -108,26 +103,18 @@ async function processAdminAction(payload:Record<string,unknown>, client:Client)
     } else if (action === "ban") {
       await guild.members.ban(userId, { reason });
     }
-
     await getDb().insert(moderationCases).values({
-      guildId,
-      targetUserId: userId,
-      moderatorUserId: actorUserId,
-      action,
-      reason,
-      expiresAt
+      guildId, targetUserId: userId, moderatorUserId: actorUserId,
+      action, reason, expiresAt
     });
   } else if (action === "create_channel") {
     const name = String(payload.name ?? "");
     const channelType = String(payload.channelType ?? "");
     const type = channelType === "voice" ? ChannelType.GuildVoice
-      : channelType === "category" ? ChannelType.GuildCategory
-      : ChannelType.GuildText;
+      : channelType === "category" ? ChannelType.GuildCategory : ChannelType.GuildText;
     const parentId = payload.parentId ? String(payload.parentId) : undefined;
     const created = await guild.channels.create({
-      name,
-      type,
-      parent: parentId,
+      name, type, parent: parentId,
       reason: `Created from 1964 dashboard by ${actorUserId}`
     });
     targetId = created.id;
@@ -135,9 +122,7 @@ async function processAdminAction(payload:Record<string,unknown>, client:Client)
   } else if (action === "create_role") {
     const name = String(payload.name ?? "");
     const created = await guild.roles.create({
-      name,
-      permissions: [],
-      reason: `Created from 1964 dashboard by ${actorUserId}`
+      name, reason: `Created from 1964 dashboard by ${actorUserId}`
     });
     targetId = created.id;
     metadata = { action, name };
@@ -167,9 +152,7 @@ async function processAdminAction(payload:Record<string,unknown>, client:Client)
     const channelId = String(payload.channelId ?? "");
     const channel = await guild.channels.fetch(channelId);
     if (!channel?.isTextBased() || !("send" in channel)) throw new Error("Ticket panel destination must be a text channel.");
-    const settings = await import("@1964/database");
-    const [config] = await getDb().select().from(settings.guildSettings)
-      .where(sql`guild_id = ${guildId}`).limit(1);
+    const [config] = await getDb().select().from(guildSettings).where(eq(guildSettings.guildId, guildId)).limit(1);
     if (!config?.ticketsEnabled) throw new Error("Enable the ticket system before publishing its panel.");
     await channel.send(ticketPanelMessage());
     targetId = channelId;
@@ -179,10 +162,7 @@ async function processAdminAction(payload:Record<string,unknown>, client:Client)
   }
 
   await getDb().insert(auditLogs).values({
-    guildId,
-    actorUserId: actorUserId || null,
-    action: `admin.${action}`,
-    targetId,
-    metadata
+    guildId, actorUserId: actorUserId || null,
+    action: `admin.${action}`, targetId, metadata
   });
 }
