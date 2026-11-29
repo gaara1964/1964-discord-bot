@@ -340,6 +340,22 @@ async function setupServer(interaction: ChatInputCommandInteraction) {
       components
     });
   }
+  const knowledgeChannel = await guild.channels.fetch(created["bot-knowledge"]);
+  if (knowledgeChannel?.isTextBased() && "send" in knowledgeChannel) {
+    await knowledgeChannel.send({
+      embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle("Server FAQ and support guidance").setDescription([
+        "**How to buy:** Open a Purchase Help ticket and staff will guide you through the order process.",
+        "**Delivery time:** Delivery time depends on the product. Staff will confirm timing before payment.",
+        "**Refunds:** Refunds and replacements are handled by staff case-by-case. Never share passwords or sensitive information.",
+        "**Support:** Open a support ticket and describe the issue clearly with screenshots or proof where possible."
+      ].join("\n\n"))],
+      allowedMentions: { parse: [] }
+    });
+  }
+  await saveSettings(guild.id, settings, {
+    ticketsEnabled: true, automodEnabled: true,
+    welcomeChannelId: created["announcements"], logChannelId: created["mod-logs"]
+  });
   await interaction.editReply("1964 setup completed. Created or verified core roles, ticket/staff categories, public/staff channels, default ticket departments, a ticket panel, verification button and self-role menus. Review the bot role hierarchy and channel permissions before opening the server.");
 }
 async function logCase(guildId: string, targetUserId: string, moderatorUserId: string, action: string, reason: string) {
