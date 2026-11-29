@@ -96,7 +96,12 @@ async function publishTicketPanel(interaction: ChatInputCommandInteraction): Pro
     await interaction.reply({content:"Enable Tickets in the 1964 dashboard first.",ephemeral:true});
     return;
   }
-  const channel = interaction.options.getChannel("channel") ?? interaction.channel;
+  if (!interaction.guild) {
+    await interaction.reply({content:"Use this command inside a server.",ephemeral:true});
+    return;
+  }
+  const selectedChannel = interaction.options.getChannel("channel");
+  const channel = await interaction.guild.channels.fetch(selectedChannel?.id ?? interaction.channelId).catch(() => null);
   if (!channel?.isTextBased() || !("send" in channel)) {
     await interaction.reply({content:"Choose a text channel for the panel.",ephemeral:true});
     return;
@@ -325,9 +330,14 @@ const handlers: Record<string,(interaction:ChatInputCommandInteraction)=>Promise
     await interaction.reply({content:"🔓 Regular members can send messages in this channel again.",ephemeral:true});
   },
   async announce(interaction) {
-    const channel = interaction.options.getChannel("channel",true);
+    if (!interaction.guild) {
+      await interaction.reply({content:"Use this command inside a server.",ephemeral:true});
+      return;
+    }
+    const selectedChannel = interaction.options.getChannel("channel",true);
+    const channel = await interaction.guild.channels.fetch(selectedChannel.id).catch(() => null);
     const message = interaction.options.getString("message",true);
-    if (!channel.isTextBased() || !("send" in channel)) {
+    if (!channel?.isTextBased() || !("send" in channel)) {
       await interaction.reply({content:"Choose a text or announcement channel.",ephemeral:true});
       return;
     }

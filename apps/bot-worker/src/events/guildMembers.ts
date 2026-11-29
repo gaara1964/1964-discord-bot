@@ -3,6 +3,7 @@ import {
   PermissionFlagsBits,
   type Client,
   type GuildMember,
+  type PartialGuildMember,
   type TextChannel
 } from "discord.js";
 import { eq } from "drizzle-orm";
@@ -14,7 +15,7 @@ type ExperienceSettings = {
   goodbyeMessage?: string;
 };
 
-function renderTemplate(template: string, member: GuildMember): string {
+function renderTemplate(template: string, member: GuildMember | PartialGuildMember): string {
   return template
     .replaceAll("{user}", member.user.username)
     .replaceAll("{mention}", `<@${member.id}>`)
@@ -74,7 +75,7 @@ export function registerGuildMemberEvents(client: Client): void {
     }
   });
 
-  client.on(Events.GuildMemberRemove, async (member: GuildMember) => {
+  client.on(Events.GuildMemberRemove, async (member: GuildMember | PartialGuildMember) => {
     try {
       const [config] = await getDb().select().from(guildSettings)
         .where(eq(guildSettings.guildId, member.guild.id)).limit(1);

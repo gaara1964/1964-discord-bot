@@ -1,4 +1,4 @@
-import { sql, eq } from "drizzle-orm";
+import { sql, eq, and } from "drizzle-orm";
 import {
   ChannelType,
   PermissionFlagsBits,
@@ -206,7 +206,7 @@ async function processAdminAction(payload:Record<string,unknown>, client:Client)
       if (!("setTopic" in channel) || typeof channel.setTopic !== "function") {
         throw new Error("This channel type does not support a topic.");
       }
-      await channel.setTopic(topic, reason);
+      await channel.setTopic(topic);
     }
     targetId = channelId;
     metadata = { action, channelId, name: name ?? null, topicChanged: Boolean(topic) };
@@ -223,7 +223,7 @@ async function processAdminAction(payload:Record<string,unknown>, client:Client)
     const color = payload.color ? Number.parseInt(String(payload.color).slice(1), 16) : undefined;
     if (name && (name.length < 1 || name.length > 100)) throw new Error("Role name must be 1–100 characters.");
     if (color !== undefined && (!Number.isInteger(color) || color < 0 || color > 0xffffff)) throw new Error("Invalid role color.");
-    await role.edit({ ...(name ? { name } : {}), ...(color !== undefined ? { color } : {}) }, reason);
+    await role.edit({ ...(name ? { name } : {}), ...(color !== undefined ? { color } : {}) });
     targetId = roleId;
     metadata = { action, roleId, name: name ?? null, color: color ?? null };
   } else if (action === "delete_channel") {
