@@ -758,6 +758,10 @@ export function registerManagerInteractions(client: Client): void {
         if (!category) { await interaction.reply({ content: "This ticket department is no longer active.", ephemeral: true }); return; }
         await interaction.deferReply({ ephemeral: true });
         const settings = await getSettings(interaction.guildId);
+        const keyMap = (settings.ticketOptionKeys && typeof settings.ticketOptionKeys === "object" ? settings.ticketOptionKeys : {}) as Record<string, string>;
+        const questionMap = (settings.ticketQuestions && typeof settings.ticketQuestions === "object" ? settings.ticketQuestions : {}) as TicketQuestionMap;
+        const categoryKey = Object.keys(keyMap).find(key => keyMap[key] === category.id);
+        const configuredQuestions = (categoryKey && questionMap[categoryKey] ? questionMap[categoryKey] : []).slice(0, 3);
         const supportRoleId = category.supportRoleId || (typeof settings.ticketSupportRoleId === "string" ? settings.ticketSupportRoleId : null);
         const parentCategory = category.categoryChannelId || (typeof settings.ticketCategoryId === "string" ? settings.ticketCategoryId : undefined);
         const channel = await interaction.guild.channels.create({
@@ -777,9 +781,9 @@ export function registerManagerInteractions(client: Client): void {
           categoryId: category.id, status: "open", subject
         }).returning({ id: tickets.id });
         const answerLines = ["**Subject:** " + subject, "**Details:** " + interaction.fields.getTextInputValue("details")];
-        for (let i = 0; i < 3; i++) {
+        for (let i = 0; i < configuredQuestions.length; i++) {
           const answer = interaction.fields.getTextInputValue("question_" + i).trim();
-          if (answer) answerLines.push("**" + answer + "**");
+          if (answer) answerLines.push("**" + configuredQuestions[i] + ":** " + answer);
         }
         const controls = new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder().setCustomId("1964:manager-ticket:claim:" + ticket.id).setLabel("Claim").setEmoji("🙋").setStyle(ButtonStyle.Success),
