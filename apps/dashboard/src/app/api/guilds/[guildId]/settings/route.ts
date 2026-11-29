@@ -71,7 +71,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       }
       safe.blockedTerms = incoming.blockedTerms.map(term => (term as string).trim()).filter(Boolean);
     }
-    for (const field of ["xpPerMessage", "ticketSupportRoleId", "ticketCategoryId", "ticketPanelChannelId"]) {
+    for (const field of ["xpPerMessage", "ticketSupportRoleId", "ticketCategoryId", "ticketPanelChannelId", "suggestionChannelId"]) {
       if (field in incoming) {
         const value = incoming[field];
         if (field === "xpPerMessage") {
@@ -82,6 +82,23 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           return NextResponse.json({ error: `${field} must be a Discord ID or blank.` }, { status: 400 });
         }
         safe[field] = value || null;
+      }
+    }
+    if ("autoRoleIds" in incoming) {
+      if (!Array.isArray(incoming.autoRoleIds) || incoming.autoRoleIds.length > 20 ||
+          incoming.autoRoleIds.some(id => typeof id !== "string" || !/^\\d{15,22}$/.test(id))) {
+        return NextResponse.json({ error: "autoRoleIds must contain up to 20 valid Discord role IDs." }, { status: 400 });
+      }
+      safe.autoRoleIds = [...new Set(incoming.autoRoleIds as string[])];
+    }
+    for (const field of ["welcomeMessage", "goodbyeMessage", "rulesText"]) {
+      if (field in incoming) {
+        const value = incoming[field];
+        const max = field === "rulesText" ? 4000 : 1800;
+        if (typeof value !== "string" || value.length > max) {
+          return NextResponse.json({ error: `${field} must be text no longer than ${max} characters.` }, { status: 400 });
+        }
+        safe[field] = value;
       }
     }
     updates.settings = safe;

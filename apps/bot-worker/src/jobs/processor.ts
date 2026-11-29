@@ -5,8 +5,8 @@ import {
   type Client,
   type GuildMember
 } from "discord.js";
-import { getDb, moderationCases, auditLogs, guildSettings } from "@1964/database";
-import { ticketPanelMessage } from "../components/ticket-ui";
+import { getDb, moderationCases, auditLogs, guildSettings, ticketCategories, rolePanels } from "@1964/database";
+import { ticketPanelMessage, rolePanelMessage } from "../components/ticket-ui";
 
 type ClaimedJob = { id:string; queue:string; payload:Record<string,unknown>; attempts:number; max_attempts:number };
 
@@ -79,8 +79,8 @@ function requiredPermission(action: string): bigint {
   if (action === "warn" || action === "timeout" || action === "untimeout") return PermissionFlagsBits.ModerateMembers;
   if (action === "kick") return PermissionFlagsBits.KickMembers;
   if (action === "ban") return PermissionFlagsBits.BanMembers;
-  if (action === "create_channel" || action === "edit_channel" || action === "delete_channel" || action === "ticket_panel") return PermissionFlagsBits.ManageChannels;
-  if (action === "create_role" || action === "edit_role" || action === "assign_role" || action === "remove_role") return PermissionFlagsBits.ManageRoles;
+  if (action === "create_channel" || action === "edit_channel" || action === "delete_channel" || action === "ticket_panel" || action === "ticket_category_panel") return PermissionFlagsBits.ManageChannels;
+  if (action === "create_role" || action === "edit_role" || action === "assign_role" || action === "remove_role" || action === "publish_role_panel") return PermissionFlagsBits.ManageRoles;
   if (action === "rename_server") return PermissionFlagsBits.ManageGuild;
   throw new Error(`Unsupported administration action: ${action}`);
 }
@@ -233,15 +233,55 @@ async function processAdminAction(payload:Record<string,unknown>, client:Client)
     targetId = channelId;
     await channel.delete(reason);
     metadata = { action, channelId };
-  } else if (action === "ticket_panel") {
+  } else if (action === "ticket_panel" || action === "ticket_category_panel") {
     const channelId = String(payload.channelId ?? "");
     const channel = await guild.channels.fetch(channelId);
     if (!channel?.isTextBased() || !("send" in channel)) throw new Error("Ticket panel destination must be a text channel.");
     const [config] = await getDb().select().from(guildSettings).where(eq(guildSettings.guildId, guildId)).limit(1);
     if (!config?.ticketsEnabled) throw new Error("Enable the ticket system before publishing its panel.");
-    await channel.send(ticketPanelMessage());
+    const categories = await getDb().select().from(ticketCategories).where(and(
+      eq(ticketCategories.guildId, guildId),
+      eq(ticketCategories.enabled, true)
+    ));
+    await channel.send(ticketPanelMessage(categories));
     targetId = channelId;
-    metadata = { action, channelId };
+    metadata = { action, channelId, categoryCount: categories.length };
+  } else if (action === "publish_role_panel") {
+    const panelId = String(payload.panelId ?? "");
+    const [panel] = await getDb().select().from(rolePanels).where(and(
+      eq(rolePanels.id, panelId),
+      eq(rolePanels.guildId, guildId),
+      eq(rolePanels.enabled, true)
+    )).limit(1);
+    if (!panel) throw new Error("Role panel not found or disabled.");
+    const channel = await guild.channels.fetch(panel.channelId);
+    if (!channel?.isTextBased() || !("send" in channel)) throw new Error("Role panel destination must be a text channel.");
+    const options = Array.isArray(panel.options)
+      ? panel.options as Array<{roleId:string;label:string;emoji?:string|null}>
+      : [];
+    if (!options.length || options.length > 25) throw new Error("Role panel must contain 1–25 valid buttons.");
+    const blocked = [
+      PermissionFlagsBits.Administrator, PermissionFlagsBits.ManageGuild,
+      PermissionFlagsBits.ManageRoles, PermissionFlagsBits.ManageChannels,
+      PermissionFlagsBits.ManageWebhooks, PermissionFlagsBits.ManageMessages,
+      PermissionFlagsBits.ManageThreads, PermissionFlagsBits.ModerateMembers,
+      PermissionFlagsBits.KickMembers, PermissionFlagsBits.BanMembers,
+      PermissionFlagsBits.MentionEveryone
+    ];
+    for (const option of options) {
+      const role = await guild.roles.fetch(option.roleId).catch(() => null);
+      if (!role || role.managed || role.id === guild.id || !role.editable) {
+        throw new Error(`Role ${option.roleId} is not assignable by the bot.`);
+      }
+      if (role.permissions.any(blocked)) {
+        throw new Error(`Role ${role.name} contains staff permissions and cannot be self-assigned.`);
+      }
+    }
+    const message = await channel.send(rolePanelMessage(panel.id, panel.title, panel.description, options));
+    await getDb().update(rolePanels).set({ messageId: message.id, updatedAt: new Date() })
+      .where(eq(rolePanels.id, panel.id));
+    targetId = message.id;
+    metadata = { action, panelId, channelId: panel.channelId, messageId: message.id, optionCount: options.length };
   } else {
     throw new Error(`Unsupported administration action: ${action}`);
   }

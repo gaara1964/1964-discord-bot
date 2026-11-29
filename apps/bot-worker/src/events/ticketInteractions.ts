@@ -7,7 +7,7 @@ import {
   type OverwriteResolvable
 } from "discord.js";
 import { and, eq } from "drizzle-orm";
-import { getDb, guildSettings, tickets, ticketCategories, rolePanels } from "@1964/database";
+import { getDb, guildSettings, tickets, ticketCategories, rolePanels, auditLogs } from "@1964/database";
 import { ticketCloseRow } from "../components/ticket-ui";
 
 type TicketSettings = {
@@ -181,7 +181,7 @@ async function openTicket(interaction: ButtonInteraction, categoryId: string | n
       roles: supportRoleId ? [supportRoleId] : []
     }
   });
-  await getDb().insert((await import("@1964/database")).auditLogs).values({
+  await getDb().insert(auditLogs).values({
     guildId: guild.id,
     actorUserId: interaction.user.id,
     action: "ticket.created",

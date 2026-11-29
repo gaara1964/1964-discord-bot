@@ -88,9 +88,15 @@ export async function POST(request: NextRequest, context: RouteContext) {
     if (!snowflake.test(channelId)) return NextResponse.json({ error: "A valid channel ID is required." }, { status: 400 });
     details.channelId = channelId;
     details.reason = reason;
-  } else if (action === "ticket_panel") {
+  } else if (action === "ticket_panel" || action === "ticket_category_panel") {
     if (!snowflake.test(channelId)) return NextResponse.json({ error: "Select a valid text channel ID." }, { status: 400 });
     details.channelId = channelId;
+  } else if (action === "publish_role_panel") {
+    const panelId = textValue("panelId", 36);
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(panelId)) {
+      return NextResponse.json({ error: "A valid role panel ID is required." }, { status: 400 });
+    }
+    details.panelId = panelId;
   } else {
     return NextResponse.json({ error: "Unsupported administration action." }, { status: 400 });
   }
