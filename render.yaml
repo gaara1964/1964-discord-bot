@@ -5,7 +5,7 @@ services:
     plan: free
     region: singapore
     branch: main
-    buildCommand: pnpm install --no-frozen-lockfile
+    buildCommand: pnpm install --no-frozen-lockfile && pnpm --filter @1964/bot-worker typecheck
     startCommand: pnpm --filter @1964/bot-worker start
     healthCheckPath: /healthz
     autoDeploy: true

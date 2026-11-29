@@ -25,6 +25,19 @@ function allowedHosts(): Set<string> {
   return new Set([...LOCALHOST, renderHost, ...configured].map(value => value.toLowerCase()));
 }
 
+function allowedOrigin(origin: string): boolean {
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+    if (LOCALHOST.includes(parsed.hostname.toLowerCase())) return true;
+    const configured = (process.env.DISCORD_MCP_HTTP_ALLOWED_ORIGINS ?? "")
+      .split(",").map(value => value.trim()).filter(Boolean);
+    return configured.includes(parsed.origin);
+  } catch {
+    return false;
+  }
+}
+
 function refuse(res: ServerResponse, status: number, message: string, headers: Record<string,string> = {}) {
   res.writeHead(status, { ...headers, "content-type": "application/json", connection: "close" });
   res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message }, id: null }));
@@ -48,8 +61,9 @@ export async function handleMcpHttpRequest(
     refuse(res, 403, "Forbidden: this Host is not allowed.");
     return true;
   }
-  if (req.headers.origin !== undefined) {
-    refuse(res, 403, "Forbidden: MCP requests with an Origin header are refused.");
+  const origin = req.headers.origin;
+  if (origin && !allowedOrigin(origin)) {
+    refuse(res, 403, "Forbidden: this MCP client Origin is not allow-listed.");
     return true;
   }
   if (req.method !== "POST") {

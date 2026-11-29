@@ -28,6 +28,7 @@ The Discord Gateway process runs as a Free Web Service because Render Free does 
 - Environment: `DISCORD_TOKEN`, `DISCORD_CLIENT_ID`, `DATABASE_URL`
 - Optional privileged-intent flags: `ENABLE_GUILD_MEMBERS_INTENT`, `ENABLE_MESSAGE_CONTENT_INTENT`
 - Optional MCP Host allow-list: `DISCORD_MCP_HTTP_ALLOWED_HOSTS` (comma-separated hostnames; Render's external hostname is allowed by default)
+- Optional MCP Origin allow-list: `DISCORD_MCP_HTTP_ALLOWED_ORIGINS` (comma-separated full origins for remote web-based MCP clients; localhost desktop clients are allowed by default)
 
 The same Node process serves the health route, remote MCP endpoint and Discord Gateway connection. MCP uses the same gateway client as the bot; do not add a second bot process or configure Discord's HTTP Interactions Endpoint. No static MCP server token or extra paid service is required.
 
