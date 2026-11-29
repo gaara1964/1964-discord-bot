@@ -8,6 +8,7 @@ import {
 import { and, eq } from "drizzle-orm";
 import { getDb, guildSettings, ticketCategories, memberXp } from "@1964/database";
 import { ticketPanelMessage } from "../components/ticket-ui";
+import { managerCommandDefinitions, handleManagerCommand } from "../features/managerFeatures.js";
 
 export const commandDefinitions = [
   new SlashCommandBuilder().setName("ping").setDescription("Check whether 1964 is responding."),
@@ -51,16 +52,12 @@ export const commandDefinitions = [
     .setName("slowmode").setDescription("Set the per-member message cooldown in this channel.")
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels)
     .addIntegerOption(option => option.setName("seconds").setDescription("0 disables slowmode; maximum 21600").setMinValue(0).setMaxValue(21600).setRequired(true)),
-  new SlashCommandBuilder().setName("lock").setDescription("Stop regular members from sending messages here.")
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels),
-  new SlashCommandBuilder().setName("unlock").setDescription("Allow regular members to send messages here again.")
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels),
   new SlashCommandBuilder()
     .setName("announce").setDescription("Publish an announcement in a selected channel.")
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addChannelOption(option => option.setName("channel").setDescription("Where to post").setRequired(true).addChannelTypes(ChannelType.GuildText,ChannelType.GuildAnnouncement))
     .addStringOption(option => option.setName("message").setDescription("Announcement content").setMaxLength(1900).setRequired(true))
-].map(command => command.toJSON());
+].map(command => command.toJSON()).concat(managerCommandDefinitions);
 
 type FeatureKey = "xpEnabled" | "economyEnabled" | "automodEnabled" | "ticketsEnabled" | "aiEnabled";
 
@@ -352,6 +349,7 @@ const handlers: Record<string,(interaction:ChatInputCommandInteraction)=>Promise
 };
 
 export async function handleCommand(interaction: ChatInputCommandInteraction): Promise<void> {
+  if (await handleManagerCommand(interaction)) return;
   const handler = handlers[interaction.commandName];
   if (!handler) {
     await interaction.reply({content:"That command is not available yet.",ephemeral:true});
