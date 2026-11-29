@@ -1,73 +1,64 @@
 # Deployment guide
 
-The initial deployment target is a **$0/month hobby setup**. It uses the free plans of Render, Vercel, Neon, and UptimeRobot. Free-tier limits apply; this is suitable for development and a small test bot, not a production SLA.
+The current target is a **$0/month hobby/testing setup** using Render Free, Vercel Hobby, Neon Free and UptimeRobot Free. Free-tier limits apply and there is no production SLA. Do not use this as a commercial production deployment without reviewing each provider's terms and the operational limits.
 
 ## Neon
 
-The dedicated Neon project `1964-discord-bot` is in the connected `1964dev` organization, region `aws-ap-southeast-1` (Singapore). Its Free plan currently includes 100 CU-hours and 1 GB of storage per project. Compute can scale to zero while idle and wake on database requests, so the first query after inactivity may be slower.
+The dedicated Neon project `1964-discord-bot` is in the connected `1964dev` organization, region `aws-ap-southeast-1` (Singapore). The Free plan has finite compute and storage allowances; compute can scale to zero while idle, so the first request may be slower.
 
-Set `DATABASE_URL` in local `.env`, Render and Vercel. Apply the initial schema from the repository root:
+The schema was applied to the project's `discord1964` database. Set the pooled Postgres connection string as `DATABASE_URL` in Vercel and Render, and keep it secret. For local development:
 
 ```bash
 pnpm install
 pnpm db:migrate
 ```
 
-Keep the connection string secret. Watch Neon compute usage if the bot becomes busy; exceeding free allowances can require a plan change.
+## Render Discord process
 
-## Render bot service (Free web service)
+The Discord Gateway process runs as a Free Web Service because Render Free does not offer Background Workers.
 
-Render does not offer a Free Background Worker. The bot therefore runs as a **Free Web Service** with a tiny HTTP health endpoint in the same Node.js process. The process still connects to Discord through the Gateway; do not configure Discord's HTTP Interactions Endpoint.
-
-- Service type: Web Service
+- Service: `1964-bot-worker-b1t0`
+- URL: `https://one964-bot-worker-b1t0.onrender.com`
 - Plan: Free
 - Region: Singapore
-- Build: `corepack enable && pnpm install --no-frozen-lockfile`
+- Build: `pnpm install --no-frozen-lockfile`
 - Start: `pnpm --filter @1964/bot-worker start`
-- Health check path: `/healthz`
+- Health path: `/healthz`
 - Environment: `DISCORD_TOKEN`, `DISCORD_CLIENT_ID`, `DATABASE_URL`
-- Optional flags: `ENABLE_GUILD_MEMBERS_INTENT`, `ENABLE_MESSAGE_CONTENT_INTENT` (both default to false)
+- Optional privileged-intent flags: `ENABLE_GUILD_MEMBERS_INTENT`, `ENABLE_MESSAGE_CONTENT_INTENT`
 
-Render Free web services spin down after 15 minutes without an incoming HTTP request or incoming WebSocket message. To avoid routine sleeping, create a free HTTP monitor in UptimeRobot and point it to the Render service URL plus `/healthz`. Use the UptimeRobot Free plan's 5-minute check interval. This request keeps the web service active; it does not replace Discord Gateway heartbeats.
+The same Node process serves the health route and maintains the Discord Gateway connection. Do not configure Discord's HTTP Interactions Endpoint.
 
-Render includes 750 free instance-hours per workspace per month. One continuously active service uses up to 744 hours in a 31-day month, leaving little headroom. Do not add other always-on free Render services to this workspace without checking usage. If the workspace exhausts its included hours, free services may be suspended until the next month.
+Render Free web services spin down after 15 minutes without qualifying incoming traffic. Create a free HTTP monitor in UptimeRobot targeting:
 
-Free Render instances are intended for hobby/testing and do not include production uptime guarantees. The bot may still restart, experience cold starts, or be interrupted by platform maintenance.
+`https://one964-bot-worker-b1t0.onrender.com/healthz`
+
+Use its five-minute Free check interval. This is a keep-alive workaround, not a production uptime guarantee. Render includes 750 free instance-hours per workspace per month; a continuously active instance can use almost all of that allowance in a 31-day month.
 
 ## Vercel dashboard
-
-The dashboard is deployed as a Vercel project linked to this repository:
 
 - Project: `1964-discord-bot`
 - Root directory: `apps/dashboard`
 - Framework: Next.js
-- Node.js: 22.x
-- Environment: `DATABASE_URL`; optionally `NEXT_PUBLIC_DISCORD_CLIENT_ID` once the Discord application ID is configured
+- Node: 22.x
+- Domain: `https://1964-discord-bot.vercel.app`
+- Required environment variables: `DATABASE_URL`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_REDIRECT_URI`, `APP_URL`, `SESSION_SECRET`
 
-The connected Vercel team currently uses the Hobby plan ($0). Vercel Hobby is restricted to personal, non-commercial use. Keep this deployment for development and personal testing only; move to an eligible paid plan or another host before commercial operation.
+The project is configured to use Discord OAuth rather than Vercel team SSO so server administrators can log in without being Vercel team members. Add the exact callback URL in Discord Developer Portal OAuth2 Redirects. OAuth will return a configuration error until `DISCORD_CLIENT_SECRET` is added to Vercel.
 
-The current dashboard is a presentation shell plus a database health endpoint. It is not yet an authenticated guild management product.
+Vercel Hobby is for personal, non-commercial use. Keep this as a development/testing dashboard unless the intended use and plan meet Vercel's terms.
 
-## UptimeRobot setup
+## Bot permission setup
 
-1. Create a free account at https://uptimerobot.com/.
-2. Add a new HTTP(s) monitor.
-3. Set the URL to `https://YOUR-RENDER-SERVICE.onrender.com/healthz`.
-4. Keep the interval at 5 minutes.
-5. Save it and confirm the monitor reports HTTP 200.
+Re-authorize 1964 in the Discord server with the focused bot permissions required for enabled modules. Avoid Administrator unless intentionally granting broad access. Configure privileged intents only when you need message content or member join/leave event functionality; then set the matching Render flags and redeploy.
 
-The monitor must target the actual Render service URL after the service has been created.
+## Verification checklist
 
-## Discord command registration
-
-Set `DISCORD_TOKEN` and `DISCORD_CLIENT_ID`. For fast development command refreshes, set `DISCORD_GUILD_ID` to your test server. Then run `pnpm bot:register`. Omit the guild ID for global command registration.
-
-## Verification
-
-- Render logs contain `[health] listening on port ...`.
-- Render logs contain `[ready] logged in as ...`.
-- `/healthz` returns JSON with `status: "ok"`.
-- Run `/ping`, `/about`, and `/server` in the test guild.
-- Vercel `/api/health` returns `status: ok` when the database is reachable.
-- Confirm environment variables never appear in Git or browser bundles.
-- Commit a `pnpm-lock.yaml` after the first install, then consider changing the build command to `pnpm install --frozen-lockfile`.
+- Render deploy is live and logs contain `[ready] logged in as ...`.
+- `https://one964-bot-worker-b1t0.onrender.com/healthz` reports `status: "ok"` and `discordReady: true`.
+- The worker logs contain `[commands] registered ... global commands`.
+- Vercel production build succeeds.
+- Discord OAuth callback works after Client Secret and redirect URL are configured.
+- Only manageable guilds with the bot installed are displayed.
+- Each queued admin action is checked by the worker against current Discord permissions and role hierarchy.
+- Confirm secrets never appear in GitHub or browser bundles.
