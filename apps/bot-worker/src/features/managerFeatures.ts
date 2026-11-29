@@ -1124,9 +1124,8 @@ export function registerManagerMessageEvents(client: Client): void {
       }
       if (!config?.automodEnabled) return;
       const content = message.content.toLowerCase();
-      const dashboardTerms = Array.isArray(settings.blockedTerms) ? settings.blockedTerms as string[] : [];
       const configuredBanned = Array.isArray(settings.bannedWords) ? settings.bannedWords as string[] : [];
-      const blockedTerms = [...new Set([...dashboardTerms, ...configuredBanned].filter(term => typeof term === "string" && term.trim().length > 0))];
+      const blockedTerms = [...new Set(configuredBanned.filter(term => typeof term === "string" && term.trim().length > 0))];
       const hasBlocked = blockedTerms.some(term => content.includes(term.toLowerCase()));
       const blockedInvites = settings.blockedInvites === true && /discord\.gg\/|discord\.com\/invite\//i.test(content);
       const mentionLimit = Math.max(1, Math.min(30, Number(settings.maxMentionsPerMessage) || 6));
