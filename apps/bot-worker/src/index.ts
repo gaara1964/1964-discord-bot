@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { Client, Events, GatewayIntentBits, Partials } from "discord.js";
 import { closeDb } from "@1964/database";
 import { env, privilegedIntents } from "./env";
+import { commandDefinitions } from "./commands";
 import { registerGuildCreate } from "./events/guildCreate";
 import { registerInteractionCreate } from "./events/interactionCreate";
 import { registerMessageCreate } from "./events/messageCreate";
@@ -20,18 +21,15 @@ const client = new Client({
   partials: [Partials.Channel, Partials.Message, Partials.GuildMember]
 });
 
-// Render Free supports web services, not background workers. This lightweight
-// endpoint gives the service an HTTP health check and lets a free external
-// monitor keep the instance active between Discord Gateway events.
+// Render Free uses a web service for this persistent Gateway process.
+// The endpoint provides health checks; it is not a Discord interaction endpoint.
 const healthServer = createServer((request, response) => {
   const pathname = (request.url ?? "/").split("?")[0];
-
   if (request.method !== "GET" || pathname !== "/healthz") {
     response.writeHead(404, { "content-type": "application/json; charset=utf-8" });
     response.end(JSON.stringify({ error: "not_found" }));
     return;
   }
-
   response.writeHead(200, {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "no-store"
@@ -52,6 +50,9 @@ healthServer.listen(port, "0.0.0.0", () => {
 client.once(Events.ClientReady, readyClient => {
   console.info(`[ready] logged in as ${readyClient.user.tag}`);
   console.info(`[ready] serving ${readyClient.guilds.cache.size} guild(s)`);
+  void readyClient.application.commands.set(commandDefinitions)
+    .then(commands => console.info(`[commands] registered ${commands.size} global commands`))
+    .catch(error => console.error("[commands] global registration failed", error));
 });
 
 registerGuildCreate(client);
@@ -66,18 +67,10 @@ async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
   console.info(`[shutdown] received ${signal}`);
-
   stopJobs();
   client.destroy();
-
-  await new Promise<void>(resolve => {
-    healthServer.close(() => resolve());
-  });
-
-  await closeDb().catch(error => {
-    console.error("[shutdown] database close failed", error);
-  });
-
+  await new Promise<void>(resolve => healthServer.close(() => resolve()));
+  await closeDb().catch(error => console.error("[shutdown] database close failed", error));
   process.exit(0);
 }
 
