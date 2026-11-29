@@ -7,10 +7,10 @@ import {
   type ServerContext,
 } from "@modelcontextprotocol/server";
 
-import { ensureConnected } from "./client.js";
+import { ensureConnected, type McpGuildScope } from "./client.js";
 import { CONFIRM_TIMEOUT_MS, ConfirmationStop, Confirmations, confirmMode } from "./confirm.js";
 import { formatToolError } from "./errors.js";
-import { getAllDefinitions, handleTool, hasTool } from "./tools/index.js";
+import { getAllDefinitions, getScopedTools, handleTool, hasTool } from "./tools/index.js";
 
 // Served from main: replacing a file updates every client without a release, renaming it breaks them.
 const ASSETS = "https://raw.githubusercontent.com/PaSympa/discord-mcp/main/.github/assets";
@@ -58,8 +58,10 @@ class DiscordServer extends Server {
  */
 export function createServer(
   version: string,
-  { confirmTimeoutMs = CONFIRM_TIMEOUT_MS } = {},
+  { confirmTimeoutMs = CONFIRM_TIMEOUT_MS, scope }: { confirmTimeoutMs?: number; scope?: McpGuildScope } = {},
 ): Server {
+  const scopedTools = scope ? getScopedTools(scope.toolsets, scope.readOnly) : null;
+  const exposedDefinitions = scopedTools?.definitions ?? getAllDefinitions();
   const server = new DiscordServer(
     {
       name: "discord-mcp",
@@ -80,13 +82,28 @@ export function createServer(
         ProtocolErrorCode.InvalidParams,
         "Invalid cursor: tools/list is not paginated.",
       );
-    return { tools: getAllDefinitions() };
+    return { tools: exposedDefinitions };
   });
 
   server.setRequestHandler("tools/call", async (req, ctx) => {
     const { name, arguments: args = {} } = req.params;
-    if (!hasTool(name))
-      throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown tool: ${name}`);
+    const definition = exposedDefinitions.find(tool => tool.name === name);
+    const scopedHandler = scopedTools?.handlers.get(name);
+    if (!definition || (scopedTools && !scopedHandler) || (!scopedTools && !hasTool(name)))
+      throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown or unauthorized tool: ${name}`);
+
+    if (scope && definition.annotations?.destructiveHint && !scope.allowDestructive) {
+      const supportsDryRun = Boolean((definition.inputSchema as { properties?: Record<string, unknown> }).properties?.dry_run);
+      if (!supportsDryRun || args.dry_run === false) {
+        return {
+          content: [{
+            type: "text",
+            text: "⛔ This MCP connection is not authorized for irreversible actions. Enable destructive actions for this connection in the 1964 control panel, or use a dry_run preview where supported."
+          }],
+          isError: true
+        };
+      }
+    }
     // Stateless HTTP serves each request without the initialize, so no capability is known there.
     // A call that asked, or that carries answers, goes back through the gate even if a new
     // initialize dropped the capability or a later SDK gives the second round a new signal.
@@ -99,11 +116,13 @@ export function createServer(
 
     try {
       await ensureConnected();
-      return await handleTool(name, args, {
+      const toolContext = {
         signal: ctx.mcpReq.signal,
         progress: progressReporter(ctx.mcpReq),
         confirm,
-      });
+      };
+      if (scopedHandler) return await scopedHandler(args, toolContext);
+      return await handleTool(name, args, toolContext);
     } catch (err: unknown) {
       if (err instanceof ConfirmationStop) return err.result;
       return {

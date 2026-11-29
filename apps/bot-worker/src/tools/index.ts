@@ -25,6 +25,7 @@ import scheduledEvents from "./scheduledEvents.js";
 import invites from "./invites.js";
 import dm from "./dm.js";
 import polls from "./polls.js";
+import tickets from "./tickets.js";
 
 /** Every toolset, keyed by the name used in the `DISCORD_MCP_TOOLSETS` env var. */
 const allToolsets: Record<string, ToolModule> = {
@@ -43,6 +44,7 @@ const allToolsets: Record<string, ToolModule> = {
   invites,
   dm,
   polls,
+  tickets,
 };
 
 /**
@@ -129,6 +131,34 @@ export function selectTools(): {
         `Add a toolset with read tools, such as discovery, or turn read-only mode off.`,
     );
   }
+  return { definitions, handlers };
+}
+
+ 
+/** Builds an isolated tool registry for one remote connection's authorized toolsets. */
+export function getScopedTools(toolsets: string[], readOnly: boolean): {
+  definitions: ToolDefinition[];
+  handlers: ReadonlyMap<string, ToolHandler>;
+} {
+  const names = [...new Set(toolsets.map(name => name.trim().toLowerCase()).filter(Boolean))];
+  if (names.length === 0) throw new Error("This MCP connection has no enabled toolsets.");
+  const unknown = names.filter(name => !(name in allToolsets));
+  if (unknown.length > 0) throw new Error(`Unknown MCP toolset(s): ${unknown.join(", ")}.`);
+
+  const definitions: ToolDefinition[] = [];
+  const handlers = new Map<string, ToolHandler>();
+  for (const name of names) {
+    const mod = allToolsets[name];
+    for (const definition of mod.definitions) {
+      if (readOnly && definition.annotations?.readOnlyHint !== true) continue;
+      const handler = mod.handlers.get(definition.name);
+      if (!handler) throw new Error(`Tool ${definition.name} has no handler.`);
+      if (handlers.has(definition.name)) throw new Error(`Duplicate tool: ${definition.name}`);
+      definitions.push(definition);
+      handlers.set(definition.name, handler);
+    }
+  }
+  if (definitions.length === 0) throw new Error("The selected MCP toolsets have no tools for this access level.");
   return { definitions, handlers };
 }
 
