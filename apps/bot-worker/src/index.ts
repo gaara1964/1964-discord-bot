@@ -12,6 +12,7 @@ import { discord as client, ensureConnected } from "./client";
 import { handleMcpHttpRequest } from "./http";
 import { createServer as createMcpServer } from "./server";
 import { registerManagerInteractions, registerManagerMessageEvents, startManagerJobs } from "./features/managerFeatures.js";
+import { registerManagerAiEvents } from "./features/managerAi.js";
 
 // The MCP modules and 1964 event handlers share one Discord Gateway client.
 
@@ -75,6 +76,7 @@ registerInteractionCreate(client);
 registerMessageCreate(client);
 registerManagerInteractions(client);
 registerManagerMessageEvents(client);
+registerManagerAiEvents(client);
 if (privilegedIntents.guildMembers) registerGuildMemberEvents(client);
 
 const stopJobs = startJobProcessor(client);
