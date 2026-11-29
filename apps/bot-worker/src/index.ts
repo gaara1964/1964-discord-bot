@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { Client, Events, GatewayIntentBits, Partials } from "discord.js";
-import { closeDb } from "@1964/database";
+import { closeDb, getDb, guildSettings } from "@1964/database";
 import { env, privilegedIntents } from "./env";
 import { commandDefinitions } from "./commands";
 import { registerGuildCreate } from "./events/guildCreate";
@@ -50,6 +50,11 @@ healthServer.listen(port, "0.0.0.0", () => {
 client.once(Events.ClientReady, readyClient => {
   console.info(`[ready] logged in as ${readyClient.user.tag}`);
   console.info(`[ready] serving ${readyClient.guilds.cache.size} guild(s)`);
+  void getDb().insert(guildSettings).values(
+    readyClient.guilds.cache.map(guild => ({ guildId: guild.id }))
+  ).onConflictDoNothing({ target: guildSettings.guildId })
+    .then(() => console.info("[guilds] settings rows synchronised"))
+    .catch(error => console.error("[guilds] startup sync failed", error));
   void readyClient.application.commands.set(commandDefinitions)
     .then(commands => console.info(`[commands] registered ${commands.size} global commands`))
     .catch(error => console.error("[commands] global registration failed", error));
