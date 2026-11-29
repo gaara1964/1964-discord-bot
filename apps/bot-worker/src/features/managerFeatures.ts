@@ -632,7 +632,7 @@ export async function handleManagerCommand(interaction: ChatInputCommandInteract
       const batch = channel?.isTextBased() && "messages" in channel ? await channel.messages.fetch({ limit: 60 }) : null;
       const conversation = batch ? [...batch.values()].reverse().map(m => "[" + m.createdAt.toISOString() + "] " + m.author.username + ": " + (m.content || "[attachment/embed]")).join("\n") : "";
       const [guildConfig] = await db.select().from(guildSettings).where(eq(guildSettings.guildId, guild.id)).limit(1);
-      if (guildConfig?.aiEnabled && process.env.AI_API_KEY) {
+      if (guildConfig?.aiEnabled && (process.env.AI_API_KEY || process.env.OPENAI_API_KEY)) {
         try {
           const assist = await generateTicketAssist(name === "ticket_ai_reply" ? "reply" : "summary", conversation);
           await interaction.reply({ content: (name === "ticket_ai_reply" ? "**Suggested customer reply**\n" : "**AI ticket summary**\n") + assist.slice(0, 1800), ephemeral: true });
