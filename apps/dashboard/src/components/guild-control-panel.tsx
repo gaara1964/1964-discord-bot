@@ -74,9 +74,13 @@ export function GuildControlPanel({guildId,guildName,guildIcon}:{guildId:string;
   const load=useCallback(async()=>{
     setLoading(true);setError("");
     try {
-      const [s,c,m,t,audit]=await Promise.all([
-        api(`/api/guilds/${guildId}/settings`),api(`/api/guilds/${guildId}/custom-commands`),
-        api(`/api/guilds/${guildId}/moderation`),api(`/api/guilds/${guildId}/tickets`),
+      // Verify Discord server access first. This response refreshes the
+      // short-lived encrypted-session cache before the other API requests run.
+      const s=await api(`/api/guilds/${guildId}/settings`);
+      const [c,m,t,audit]=await Promise.all([
+        api(`/api/guilds/${guildId}/custom-commands`),
+        api(`/api/guilds/${guildId}/moderation`),
+        api(`/api/guilds/${guildId}/tickets`),
         api(`/api/guilds/${guildId}/audit-logs`)
       ]);
       const next=s.settings as GuildSettings;

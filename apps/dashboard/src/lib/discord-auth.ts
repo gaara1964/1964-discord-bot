@@ -6,6 +6,9 @@ import { getDb, guildSettings } from "@1964/database";
 const SESSION_COOKIE = "1964_session";
 const STATE_COOKIE = "1964_oauth_state";
 const DISCORD_API = "https://discord.com/api/v10";
+const GUILD_PERMISSION_CACHE_MS = 90_000;
+
+class GuildVerificationError extends Error {}
 
 export type DiscordSession = {
   userId: string;
@@ -15,6 +18,10 @@ export type DiscordSession = {
   accessToken: string;
   refreshToken: string;
   expiresAt: number;
+  // A short-lived encrypted-session cache prevents every dashboard API route
+  // from re-fetching the same Discord guild list during one panel load.
+  managedGuilds?: ManagedGuild[];
+  managedGuildsFetchedAt?: number;
 };
 
 export type ManagedGuild = {
@@ -158,18 +165,55 @@ export async function exchangeDiscordCode(code: string): Promise<DiscordSession>
 }
 
 export async function getManagedGuilds(session: DiscordSession): Promise<ManagedGuild[]> {
-  const [guildResponse, installedRows] = await Promise.all([
-    fetch(`${DISCORD_API}/users/@me/guilds`, {headers:{authorization:`Bearer ${session.accessToken}`},cache:"no-store"}),
-    getDb().select({guildId:guildSettings.guildId}).from(guildSettings)
-  ]);
-  if (!guildResponse.ok) throw new Error("Unable to fetch your Discord servers.");
-  const userGuilds = await guildResponse.json() as ManagedGuild[];
-  const installed = new Set(installedRows.map(row=>row.guildId));
-  return userGuilds.filter(guild=>{
-    const permissions=BigInt(guild.permissions||"0");
-    const administrator=(permissions&(BigInt(1)<<BigInt(3)))!==BigInt(0);
-    const manageGuild=(permissions&(BigInt(1)<<BigInt(5)))!==BigInt(0);
-    return installed.has(guild.id)&&(guild.owner||administrator||manageGuild);
+  const now = Date.now();
+  const hasFreshCache =
+    Array.isArray(session.managedGuilds) &&
+    typeof session.managedGuildsFetchedAt === "number" &&
+    now - session.managedGuildsFetchedAt < GUILD_PERMISSION_CACHE_MS;
+
+  let userGuilds: ManagedGuild[];
+  if (hasFreshCache) {
+    userGuilds = session.managedGuilds!;
+  } else {
+    const guildResponse = await fetch(`${DISCORD_API}/users/@me/guilds`, {
+      headers: { authorization: `Bearer ${session.accessToken}` },
+      cache: "no-store"
+    });
+    if (!guildResponse.ok) {
+      const status = guildResponse.status;
+      const message = status === 401
+        ? "Your Discord access has expired. Sign out of 1964 and sign in with Discord again."
+        : status === 403
+          ? "Discord did not grant the server-list permission. Sign out, sign in again, and approve the requested Discord access."
+          : status === 429
+            ? "Discord is temporarily rate-limiting server verification. Wait briefly, then refresh."
+            : `Discord could not return your server list (HTTP ${status}). Refresh and try again.`;
+      console.error("[discord] guild list verification failed", { status });
+      throw new GuildVerificationError(message);
+    }
+
+    userGuilds = await guildResponse.json() as ManagedGuild[];
+    session.managedGuilds = userGuilds;
+    session.managedGuildsFetchedAt = Date.now();
+
+    // Route handlers can refresh the encrypted cookie. Server components
+    // cannot mutate cookies, so ignore that specific context limitation there.
+    try {
+      await setDiscordSession(session);
+    } catch {
+      // The API route will persist the cache on the next request.
+    }
+  }
+
+  const installedRows = await getDb()
+    .select({ guildId: guildSettings.guildId })
+    .from(guildSettings);
+  const installed = new Set(installedRows.map(row => row.guildId));
+  return userGuilds.filter(guild => {
+    const permissions = BigInt(guild.permissions || "0");
+    const administrator = (permissions & (BigInt(1) << BigInt(3))) !== BigInt(0);
+    const manageGuild = (permissions & (BigInt(1) << BigInt(5))) !== BigInt(0);
+    return installed.has(guild.id) && (guild.owner || administrator || manageGuild);
   });
 }
 
@@ -178,7 +222,13 @@ export async function checkGuildAccess(guildId:string) {
   if(!session) return {ok:false as const,status:401,error:"Sign in with Discord to continue."};
   let guild:ManagedGuild|undefined;
   try { guild=(await getManagedGuilds(session)).find(item=>item.id===guildId); }
-  catch { return {ok:false as const,status:502,error:"Discord could not verify your server permissions."}; }
+  catch (error) {
+    console.error("[guild-access] verification failed", error instanceof Error ? error.message : "unknown error");
+    const message = error instanceof GuildVerificationError
+      ? error.message
+      : "The server access check could not reach the 1964 database. Refresh and try again.";
+    return {ok:false as const,status:502,error:message};
+  }
   if(!guild) return {ok:false as const,status:403,error:"You need Manage Server or Administrator access, and 1964 must be installed in this server."};
   const [config]=await getDb().select().from(guildSettings).where(eq(guildSettings.guildId,guildId)).limit(1);
   if(!config) return {ok:false as const,status:404,error:"1964 has not initialised this server yet."};
