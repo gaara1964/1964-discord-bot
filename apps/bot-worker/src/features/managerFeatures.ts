@@ -149,7 +149,7 @@ const MANAGER = [
     .addStringOption(o => o.setName("message").setDescription("Announcement").setMaxLength(1900).setRequired(true))
 ].map(command => command.toJSON());
 
-export const managerCommandDefinitions = MANAGER;
+export const managerCommandDefinitions = MANAGER.filter(command => command.name !== "announce");
 
 async function guildConfig(guildId: string) {
   const [config] = await getDb().select().from(guildSettings).where(eq(guildSettings.guildId, guildId)).limit(1);
@@ -899,7 +899,7 @@ export function registerManagerMessageEvents(client: Client): void {
       }
       if (!config?.automodEnabled) return;
       const content = message.content.toLowerCase();
-      const blockedTerms = Array.isArray(settings.blockedTerms) ? (settings.blockedTerms as string[]).filter(Boolean) : [];
+      const blockedTerms = Array.isArray(settings.bannedWords) ? (settings.bannedWords as string[]).filter(Boolean) : [];
       const hasBlocked = blockedTerms.some(term => content.includes(term.toLowerCase()));
       const blockedInvites = settings.blockedInvites === true && /discord\.gg\/|discord\.com\/invite\//i.test(content);
       const mentionLimit = Math.max(1, Math.min(30, Number(settings.maxMentionsPerMessage) || 6));
@@ -911,7 +911,7 @@ export function registerManagerMessageEvents(client: Client): void {
       spamWindows.set(key, window);
       const maxMessages = Math.max(2, Math.min(30, Number(settings.maxMessagesPer10Seconds) || 7));
       const spam = window.length > maxMessages;
-      const reason = hasBlocked ? "blocked word/link" : blockedInvites ? "Discord invites are not allowed" : massMention ? "mass mention" : spam ? "spam detected" : "";
+      const reason = hasBlocked ? "banned word/link" : blockedInvites ? "Discord invites are not allowed" : massMention ? "mass mention" : spam ? "spam detected" : "";
       if (!reason) return;
       if (message.deletable) await message.delete().catch(() => undefined);
       if (member && (massMention || spam)) await member.timeout(5 * 60_000, reason).catch(() => undefined);
