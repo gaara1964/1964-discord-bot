@@ -92,11 +92,59 @@ export const tickets = pgTable("tickets", {
   guildId: text("guild_id").notNull(),
   channelId: text("channel_id"),
   ownerUserId: text("owner_user_id").notNull(),
+  categoryId: uuid("category_id"),
   status: text("status").notNull().default("open"),
   subject: text("subject"),
   createdAt: timestamp("created_at", {withTimezone:true}).notNull().defaultNow(),
   closedAt: timestamp("closed_at", {withTimezone:true})
 }, t => ({guildStatusIndex:index("tickets_guild_status_idx").on(t.guildId,t.status)}));
+
+
+export const ticketCategories = pgTable("ticket_categories", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  guildId: text("guild_id").notNull(),
+  name: text("name").notNull(),
+  categoryChannelId: text("category_channel_id"),
+  supportRoleId: text("support_role_id"),
+  description: text("description").notNull().default(""),
+  emoji: text("emoji").notNull().default("🎫"),
+  enabled: boolean("enabled").notNull().default(true),
+  createdAt: timestamp("created_at", {withTimezone:true}).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", {withTimezone:true}).notNull().defaultNow()
+}, t => ({
+  guildNameUnique: uniqueIndex("ticket_categories_guild_name_unique").on(t.guildId,t.name),
+  guildEnabledIndex: index("ticket_categories_guild_enabled_idx").on(t.guildId,t.enabled)
+}));
+
+export const rolePanels = pgTable("role_panels", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  guildId: text("guild_id").notNull(),
+  channelId: text("channel_id").notNull(),
+  messageId: text("message_id"),
+  title: text("title").notNull(),
+  description: text("description").notNull().default("Choose the roles you want."),
+  options: jsonb("options").notNull().default(sql`'[]'::jsonb`),
+  enabled: boolean("enabled").notNull().default(true),
+  createdAt: timestamp("created_at", {withTimezone:true}).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", {withTimezone:true}).notNull().defaultNow()
+}, t => ({
+  guildCreatedIndex: index("role_panels_guild_created_idx").on(t.guildId,t.createdAt),
+  messageUnique: uniqueIndex("role_panels_message_unique").on(t.messageId)
+}));
+
+export const autoResponses = pgTable("auto_responses", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  guildId: text("guild_id").notNull(),
+  trigger: text("trigger").notNull(),
+  matchType: text("match_type").notNull().default("contains"),
+  response: text("response").notNull(),
+  cooldownSeconds: integer("cooldown_seconds").notNull().default(30),
+  enabled: boolean("enabled").notNull().default(true),
+  createdAt: timestamp("created_at", {withTimezone:true}).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", {withTimezone:true}).notNull().defaultNow()
+}, t => ({
+  guildEnabledIndex: index("auto_responses_guild_enabled_idx").on(t.guildId,t.enabled)
+}));
 
 export const customCommands = pgTable("custom_commands", {
   id: uuid("id").defaultRandom().primaryKey(),
