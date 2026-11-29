@@ -1,33 +1,51 @@
 # Product roadmap
 
-## Phase 1 — Platform foundation
-- [x] Monorepo and deployment split
-- [x] Persistent Discord Gateway worker
-- [x] Basic slash commands
-- [x] Per-guild feature flags
-- [x] Neon schema and initial SQL migration
-- [x] Leased durable-job foundation
-- [x] Dashboard shell and health endpoint
+A feature is complete only when its UI/API/worker path, tenant isolation, Discord permissions, audit behavior and failure paths are tested.
 
-## Phase 2 — Guild administration
-- [ ] Discord OAuth2 login and signed sessions
-- [ ] Show only guilds where the user has Manage Server and the bot is installed
-- [ ] Guild settings APIs with server-side permission checks
-- [ ] Welcome/goodbye channel configuration
-- [ ] Audit log and moderation case viewer
+## Phase 1 — Foundation
+- [x] Monorepo and Render/Vercel/Neon deployment split
+- [x] Persistent Discord Gateway worker and health endpoint
+- [x] Database schema and initial migration
+- [x] Durable leased job processor
+- [x] Basic global slash commands and feature flags
 
-## Phase 3 — Bot modules
-- [ ] warn, timeout, kick, ban, purge and moderation case commands
-- [ ] Configurable AutoMod rules, exemptions and escalation
-- [ ] Economy commands with atomic ledger transactions and idempotency
-- [ ] XP progression, levels, leaderboards and rewards
-- [ ] Ticket creation, staff routing, transcripts and closing
-- [ ] Custom command builder and safe response templating
+## Phase 2 — Admin control plane foundations
+- [x] Discord OAuth2 entry and callback foundation
+- [x] Encrypted HttpOnly sessions and OAuth state validation
+- [x] Signed-in user profile and manageable guild directory
+- [x] Guild-scoped settings APIs
+- [x] Dashboard overview and feature switches
+- [x] Moderation action form, moderation-case viewer and worker execution
+- [x] Server tools: create/delete/edit channels, create/edit roles, assign/remove roles, rename guild
+- [x] Welcome/goodbye/log channel settings
+- [x] Basic blocked-term AutoMod and XP hooks
+- [x] Ticket settings, panel publishing, private channel creation and close button
+- [x] Custom command create/enable/disable/delete
+- [x] Audit log API and viewer
+- [ ] Finish OAuth configuration with Discord Client Secret and verify sign-in end-to-end
+- [ ] Add tests and verify end-to-end action authorization and role hierarchy
+- [ ] Add channel, role and member pickers using live Discord guild resources
+- [ ] Add moderation purge/bulk actions, bot-permission diagnostics and confirmation dialogs
+- [ ] Add ticket transcripts, claim/assign, staff notes, close reasons and reopen controls
+- [ ] Add custom-command response editing, slash-command builder and response variables
+- [ ] Add API rate limits and abuse controls, especially around destructive actions
+- [ ] Expand audit coverage to all Discord-side events and settings writes
 
-## Phase 4 — AI and premium
-- [ ] OpenAI adapter with timeouts, budgets, and per-guild quotas
+## Phase 3 — Complete bot modules
+- [ ] XP levels, leaderboards, rewards and per-server cooldowns
+- [ ] Economy commands, atomic ledger transactions and idempotency
+- [ ] Rich AutoMod rules, exclusions, escalation and per-channel policy
+- [ ] Welcome/goodbye templates, embeds, role assignment and onboarding
+- [ ] Staff support workflows, ticket transcripts and retention controls
+- [ ] Scheduled announcements and other server automation
+
+## Phase 4 — AI, owner operations and commercial readiness
+- [ ] Provider-independent OpenAI adapter with timeouts, quotas and usage budgets
 - [ ] Conversation retention and moderation controls
-- [ ] Subscription checkout, verified payment webhooks and entitlements
-- [ ] Owner-level operations, analytics and premium controls
+- [ ] Owner-level operations and usage analytics
+- [ ] Subscription checkout, verified payment webhooks and premium entitlements
+- [ ] Production hosting, alerting, backups, rate limits, security review and service-level monitoring
 
-A module is not production-ready until it has tests, tenant checks, permissions, rate limits, idempotency, audit coverage and deployment verification.
+## Cost constraint
+
+The current deployment uses free hobby tiers only. These tiers have resource limits and no production uptime guarantee. Vercel Hobby is intended for personal, non-commercial use; commercial launch requires a compliant hosting and billing review.
