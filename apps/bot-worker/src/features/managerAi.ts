@@ -225,19 +225,30 @@ export function registerManagerAiEvents(client: Client): void {
       }
       return;
     }
-    if (!message.guild || !message.guildId) return;
     try {
-      const [config] = await getDb().select().from(guildSettings).where(eq(guildSettings.guildId, message.guildId)).limit(1);
+      const targetGuild = message.guild || await client.guilds.fetch(
+        process.env.DISCORD_GUILD_ID || client.guilds.cache.first()?.id || ""
+      ).catch(() => null);
+      if (!targetGuild) return;
+      if (!message.guild) {
+        const serverMember = await targetGuild.members.fetch(message.author.id).catch(() => null);
+        if (!serverMember) {
+          await message.reply({ content: "Join the 1964 server before using its private support assistant.", allowedMentions: { parse: [] } }).catch(() => undefined);
+          return;
+        }
+      }
+      const [config] = await getDb().select().from(guildSettings).where(eq(guildSettings.guildId, targetGuild.id)).limit(1);
       const settings = (config?.settings ?? {}) as Settings;
       const chatChannel = typeof settings.botChatChannelId === "string" ? settings.botChatChannelId : "";
       const enabled = config?.aiEnabled === true || settings.aiChatEnabled === true;
       const isConfiguredChannel = chatChannel !== "" && message.channel.id === chatChannel;
-      if (!enabled || (!isMentioned && !isConfiguredChannel)) return;
+      const isMemberDm = message.guildId === null;
+      if (!enabled || (!isMemberDm && !isMentioned && !isConfiguredChannel)) return;
       const prompt = message.content
         .replaceAll("<@" + client.user.id + ">", "").replaceAll("<@!" + client.user.id + ">", "").trim();
       if (!prompt) return;
       await message.channel.sendTyping();
-      await handleMemberQuestion(message, message.guild, settings, prompt);
+      await handleMemberQuestion(message, targetGuild, settings, prompt);
     } catch (error) {
       const detail = error instanceof Error ? error.message : "unknown error";
       await message.reply({ content: "The community assistant is unavailable right now. Please open a support ticket. (" + detail.slice(0, 200) + ")", allowedMentions: { parse: [] } }).catch(() => undefined);
