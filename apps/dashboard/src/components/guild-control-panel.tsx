@@ -31,7 +31,7 @@ type AutoResponse = { id: string; trigger: string; matchType: string; response: 
 
 const nav = [
   ["overview","Overview","◫"],["moderation","Moderation","⚒"],["server","Server tools","◈"],
-  ["welcome","Welcome & AutoMod","✳"],["tickets","Tickets & support","▤"],["server","Server tools","◈"],["commands","Custom commands","⌘"],["audit","Audit log","≡"],["modules","Modules","◉"],["mcp","AI / MCP access","⟡"]
+  ["welcome","Welcome & AutoMod","✳"],["tickets","Tickets & support","▤"],["commands","Custom commands","⌘"],["audit","Audit log","≡"],["modules","Modules","◉"],["mcp","AI / MCP access","⟡"]
 ] as const;
 type Tab = typeof nav[number][0];
 

@@ -27,6 +27,11 @@ The Discord Gateway process runs as a Free Web Service because Render Free does 
 - MCP path: `/mcp` (remote Streamable HTTP; bearer credentials are looked up in Neon)
 - Environment: `DISCORD_TOKEN`, `DISCORD_CLIENT_ID`, `DATABASE_URL`
 - Optional privileged-intent flags: `ENABLE_GUILD_MEMBERS_INTENT`, `ENABLE_MESSAGE_CONTENT_INTENT`
+
+Community automation dependencies:
+- Enable **Server Members Intent** in Discord Developer Portal and set `ENABLE_GUILD_MEMBERS_INTENT=true` in Render for join/leave events, auto-roles and full member listing.
+- Enable **Message Content Intent** in Discord Developer Portal and set `ENABLE_MESSAGE_CONTENT_INTENT=true` in Render for keyword auto-replies, blocked-term AutoMod and custom prefix commands.
+- Keep these flags false until the corresponding privileged intents have been enabled in Discord Developer Portal; otherwise Discord may close the Gateway connection.
 - Optional MCP Host allow-list: `DISCORD_MCP_HTTP_ALLOWED_HOSTS` (comma-separated hostnames; Render's external hostname is allowed by default)
 - Optional MCP Origin allow-list: `DISCORD_MCP_HTTP_ALLOWED_ORIGINS` (comma-separated full origins for remote web-based MCP clients; localhost desktop clients are allowed by default)
 

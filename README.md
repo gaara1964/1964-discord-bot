@@ -67,6 +67,20 @@ The bundled tool modules are adapted from [PaSympa/discord-mcp](https://github.c
 
 A compatible client config generally needs the URL and an `Authorization: Bearer ...` header. The dashboard generates a ready-to-copy example. Client configuration formats vary; use a client that supports remote Streamable HTTP MCP and custom headers. Never paste a connection token into a public repository or shared conversation. Revoke it immediately if it is exposed.
 
+## Community automation
+
+The dashboard exposes the following server-scoped builders:
+
+- **Tickets:** create departments with separate Discord parent categories, support roles, emojis and opening instructions; publish a multi-button panel; manage open tickets.
+- **Self-service roles:** publish up to 25 role buttons per panel. Pressing a button toggles the role. Roles with dangerous staff permissions are rejected.
+- **Onboarding:** configure welcome/goodbye message templates and up to 20 join auto-roles.
+- **Customer replies:** create exact, contains or starts-with trigger rules, template placeholders and per-member cooldowns.
+- **Member and staff commands:** `/help`, `/support`, `/report`, `/suggest`, `/rules`, `/userinfo`, `/avatar`, `/rank`, `/clear`, `/slowmode`, `/lock`, `/unlock`, and `/announce`, alongside the basic status/configuration commands.
+
+Template placeholders: `{user}`, `{mention}`, `{server}`, `{memberCount}`, and (for message-triggered replies) `{channel}`.
+
+Automatic keyword replies are rule-based templates, not generative AI conversations. A true AI support agent still needs an AI provider, privacy policy, usage limits and a separate reply-generation workflow.
+
 ## Quick start (local development)
 
 Requirements: Node.js 22+, pnpm 9+, a Discord application/bot token, Discord OAuth client secret, and a Neon PostgreSQL database.

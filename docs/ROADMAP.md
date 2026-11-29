@@ -20,6 +20,12 @@ A feature is complete only when its UI/API/worker path, tenant isolation, Discor
 - [x] Welcome/goodbye/log channel settings
 - [x] Basic blocked-term AutoMod and XP hooks
 - [x] Ticket settings, panel publishing, private channel creation and close button
+- [x] Ticket departments with independent Discord categories, support roles and multi-button routing
+- [x] Self-service role panels with safe add/remove buttons and per-panel guild scoping
+- [x] Configurable join auto-roles and welcome/goodbye templates
+- [x] Keyword-triggered automatic customer support replies with match types and cooldowns
+- [x] Member support and staff slash commands (help, support, report, suggest, rules, info, rank, purge, lock/unlock, slowmode, announce)
+- [x] MCP community tools for ticket categories, role panels, join roles, auto replies and support messaging
 - [x] Custom command create/enable/disable/delete
 - [x] Audit log API and viewer
 - [x] Remote MCP endpoint based on MIT-licensed discord.js MCP modules
@@ -30,8 +36,10 @@ A feature is complete only when its UI/API/worker path, tenant isolation, Discor
 - [ ] Add tests and verify end-to-end action authorization and role hierarchy
 - [ ] Add channel, role and member pickers using live Discord guild resources
 - [ ] Add moderation purge/bulk actions, bot-permission diagnostics and confirmation dialogs
-- [ ] Add ticket transcripts, claim/assign, staff notes, close reasons and reopen controls
-- [ ] Add custom-command response editing, slash-command builder and response variables
+- [ ] Add ticket transcripts, claim/assign, staff notes, close reasons and richer reopen controls
+- [ ] Add custom-command response editing, visual slash-command builder and response variables
+- [ ] Add a generative AI support agent with provider configuration, staff handoff, consent and usage budgets
+- [ ] Add member/role/channel live pickers and searchable pagination in the dashboard
 - [ ] Extend rate limits across dashboard APIs and add broader abuse controls
 - [ ] Expand audit coverage to all Discord-side events and settings writes
 - [ ] Add MCP connection-specific fine-grained tool selection and admin approval UX
