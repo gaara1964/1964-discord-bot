@@ -252,6 +252,7 @@ async function setupServer(interaction: ChatInputCommandInteraction) {
     aiKnowledgeChannelId: created["bot-knowledge"], botChatChannelId: created["bot-chat"],
     welcomeMessage: "Welcome {member} to **{server}**! You are member #{memberCount}.",
     blockedInvites: true, maxMentionsPerMessage: 6, maxMessagesPer10Seconds: 7,
+    memberRoleId: memberRole.id, unverifiedRoleId: unverifiedRole.id,
     autoRoleIds: [...new Set([...(Array.isArray(settings.autoRoleIds) ? settings.autoRoleIds as string[] : []), unverifiedRole.id])],
     selfRoleCategories: [
       { key: "notifications", label: "Notification Roles", placeholder: "Choose the alerts you want", roleIds: [] },
@@ -499,6 +500,12 @@ export async function handleManagerCommand(interaction: ChatInputCommandInteract
       if (options.length < 2 || !channel?.isTextBased() || !("send" in channel)) {
         await interaction.reply({ content: "Create role categories and add valid roles before publishing.", ephemeral: true }); return true;
       }
+      await (channel as TextChannel).send({
+        embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle("Verify and choose your roles")
+          .setDescription("Press Verify Me to unlock member channels, then choose notification, gaming, and region roles.")
+          .setFooter({ text: "1964 • Self-service roles" })],
+        components: options
+      });
       await interaction.reply({ content: "Role menus published in <#" + channel.id + ">.", ephemeral: true });
       return true;
     }
@@ -886,6 +893,22 @@ export function registerManagerInteractions(client: Client): void {
           else if (!selected.has(id) && member.roles.cache.has(id)) { await member.roles.remove(role); changes.push("-" + role.name); }
         }
         await interaction.editReply(changes.length ? "Updated roles: " + changes.join(", ") : "Your role choices are unchanged.");
+        return;
+      }
+      if (interaction.isButton() && interaction.customId === "1964:manager-verify") {
+        if (!interaction.guild) { await interaction.reply({ content: "Use verification inside a server.", ephemeral: true }); return; }
+        const settings = await getSettings(interaction.guild.id);
+        const member = await interaction.guild.members.fetch(interaction.user.id);
+        const memberRoleId = typeof settings.memberRoleId === "string" ? settings.memberRoleId : "";
+        const unverifiedRoleId = typeof settings.unverifiedRoleId === "string" ? settings.unverifiedRoleId : "";
+        const memberRole = memberRoleId ? await interaction.guild.roles.fetch(memberRoleId).catch(() => null) : null;
+        const unverifiedRole = unverifiedRoleId ? await interaction.guild.roles.fetch(unverifiedRoleId).catch(() => null) : null;
+        if (memberRole && (memberRole.managed || !memberRole.editable || memberRole.permissions.has(PermissionFlagsBits.Administrator))) {
+          await interaction.reply({ content: "The Member role is not safely assignable. Contact a server administrator.", ephemeral: true }); return;
+        }
+        if (unverifiedRole && member.roles.cache.has(unverifiedRole.id)) await member.roles.remove(unverifiedRole, "1964 member verification");
+        if (memberRole && !member.roles.cache.has(memberRole.id)) await member.roles.add(memberRole, "1964 member verification");
+        await interaction.reply({ content: "✅ You are verified. Welcome to the community!", ephemeral: true });
         return;
       }
       if (interaction.isButton() && interaction.customId.startsWith("1964:manager-lock:")) {
