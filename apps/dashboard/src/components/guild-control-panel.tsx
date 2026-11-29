@@ -20,10 +20,15 @@ type Command = { id: string; name: string; response: string; enabled: boolean };
 type ModCase = { id: string; targetUserId: string; moderatorUserId: string; action: string; reason: string | null; createdAt: string };
 type Ticket = { id: string; channelId: string | null; ownerUserId: string; status: string; subject: string | null; createdAt: string };
 type AuditLog = { id: string; actorUserId: string | null; action: string; targetId: string | null; metadata: Record<string, unknown>; createdAt: string };
+type McpConnection = {
+  id: string; label: string; toolsets: string[]; readOnly: boolean; allowDestructive: boolean;
+  createdAt: string; lastUsedAt: string | null; expiresAt: string | null; revokedAt: string | null;
+};
+type McpSecret = { endpoint: string; token: string; authorization: string };
 
 const nav = [
   ["overview","Overview","◫"],["moderation","Moderation","⚒"],["server","Server tools","◈"],
-  ["welcome","Welcome & AutoMod","✳"],["tickets","Tickets & support","▤"],["commands","Custom commands","⌘"],["audit","Audit log","≡"],["modules","Modules","◉"]
+  ["welcome","Welcome & AutoMod","✳"],["tickets","Tickets & support","▤"],["commands","Custom commands","⌘"],["audit","Audit log","≡"],["modules","Modules","◉"],["mcp","AI / MCP access","⟡"]
 ] as const;
 type Tab = typeof nav[number][0];
 
@@ -34,6 +39,12 @@ export function GuildControlPanel({guildId,guildName,guildIcon}:{guildId:string;
   const [cases,setCases]=useState<ModCase[]>([]);
   const [tickets,setTickets]=useState<Ticket[]>([]);
   const [auditLogs,setAuditLogs]=useState<AuditLog[]>([]);
+  const [mcpConnections,setMcpConnections]=useState<McpConnection[]>([]);
+  const [mcpEndpoint,setMcpEndpoint]=useState("https://one964-bot-worker-b1t0.onrender.com/mcp");
+  const [mcpLabel,setMcpLabel]=useState("My AI assistant");
+  const [mcpProfile,setMcpProfile]=useState<"read"|"admin">("read");
+  const [mcpAllowDestructive,setMcpAllowDestructive]=useState(false);
+  const [mcpSecret,setMcpSecret]=useState<McpSecret|null>(null);
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState("");
@@ -77,14 +88,16 @@ export function GuildControlPanel({guildId,guildName,guildIcon}:{guildId:string;
       // Verify Discord server access first. This response refreshes the
       // short-lived encrypted-session cache before the other API requests run.
       const s=await api(`/api/guilds/${guildId}/settings`);
-      const [c,m,t,audit]=await Promise.all([
+      const [c,m,t,audit,mcp]=await Promise.all([
         api(`/api/guilds/${guildId}/custom-commands`),
         api(`/api/guilds/${guildId}/moderation`),
         api(`/api/guilds/${guildId}/tickets`),
-        api(`/api/guilds/${guildId}/audit-logs`)
+        api(`/api/guilds/${guildId}/audit-logs`),
+        api(`/api/guilds/${guildId}/mcp-connections`)
       ]);
       const next=s.settings as GuildSettings;
       setSettings(next);setCommands(c.commands);setCases(m.cases);setTickets(t.tickets);setAuditLogs(audit.logs);
+      setMcpConnections(mcp.connections);setMcpEndpoint(mcp.endpoint);
       setBlockedTerms(((next.settings?.blockedTerms as string[]|undefined)||[]).join("\n"));
       setSupportRoleId(String(next.settings?.ticketSupportRoleId||""));
       setTicketCategoryId(String(next.settings?.ticketCategoryId||""));
@@ -138,6 +151,41 @@ export function GuildControlPanel({guildId,guildName,guildIcon}:{guildId:string;
       ...(settings?.settings||{}),blockedTerms:blockedTerms.split("\n").map(x=>x.trim()).filter(Boolean),
       ticketSupportRoleId:supportRoleId||null,ticketCategoryId:ticketCategoryId||null,ticketPanelChannelId:ticketPanelChannelId||null
     }});
+  }
+  async function createMcpConnection(event:FormEvent) {
+    event.preventDefault();
+    setBusy(true);setError("");setNotice("");setMcpSecret(null);
+    try {
+      const data=await api(`/api/guilds/${guildId}/mcp-connections`,{
+        method:"POST",
+        body:JSON.stringify({label:mcpLabel,profile:mcpProfile,allowDestructive:mcpProfile==="admin"&&mcpAllowDestructive})
+      });
+      setMcpSecret({endpoint:data.endpoint,token:data.token,authorization:data.authorization});
+      setMcpLabel("");
+      await load();
+      setNotice("MCP connection created. Copy its token now; it will not be displayed again.");
+    } catch(e) {
+      setError(e instanceof Error?e.message:"Could not create MCP connection.");
+    } finally { setBusy(false); }
+  }
+  async function revokeMcpConnection(connectionId:string) {
+    setBusy(true);setError("");setNotice("");
+    try {
+      await api(`/api/guilds/${guildId}/mcp-connections/${connectionId}`,{method:"DELETE"});
+      if(mcpSecret) setMcpSecret(null);
+      await load();
+      setNotice("MCP connection revoked. Its token can no longer access this server.");
+    } catch(e) {
+      setError(e instanceof Error?e.message:"Could not revoke MCP connection.");
+    } finally { setBusy(false); }
+  }
+  async function copyMcpValue(value:string,label:string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setNotice(`${label} copied to clipboard.`);
+    } catch {
+      setError("Clipboard access was blocked by the browser. Select and copy the value manually.");
+    }
   }
   async function logout() {
     await fetch("/api/auth/logout",{method:"POST"});
@@ -287,6 +335,110 @@ export function GuildControlPanel({guildId,guildName,guildIcon}:{guildId:string;
             <div className="card-title"><div><span className="admin-kicker">COMMAND PREFIX</span><h2>Change the prefix</h2></div></div>
             <label>Prefix<input value={settings.prefix} onChange={e=>setSettings({...settings,prefix:e.target.value})} maxLength={3}/></label><button className="primary-button" disabled={busy}>Save prefix</button>
           </form>
+        </div>}
+        {tab==="mcp"&&<div className="section-stack">
+          <div className="panel-card">
+            <div className="card-title">
+              <div>
+                <span className="admin-kicker">MODEL CONTEXT PROTOCOL</span>
+                <h2>Connect an AI agent to {guildName}</h2>
+                <p>Give a compatible MCP client access to 1964. Every connection is scoped to this Discord server, logged, independently revocable and expires automatically after 90 days.</p>
+              </div>
+              <span className="muted-pill">REMOTE MCP</span>
+            </div>
+            <div className="form-stack">
+              <label>MCP server URL
+                <input readOnly value={mcpEndpoint}/>
+              </label>
+              <div className="quick-actions">
+                <button type="button" onClick={()=>void copyMcpValue(mcpEndpoint,"MCP server URL")}>Copy MCP URL <b>↗</b></button>
+              </div>
+              <p className="empty-inline">The AI client must support remote MCP over Streamable HTTP and custom Authorization headers. The URL alone does not grant access.</p>
+            </div>
+          </div>
+
+          <form className="panel-card form-stack" onSubmit={createMcpConnection}>
+            <div className="card-title">
+              <div><span className="admin-kicker">NEW CONNECTION</span><h2>Create an AI access key</h2><p>Start with read-only access. You can create separate keys for different AI agents.</p></div>
+            </div>
+            <label>Connection name
+              <input value={mcpLabel} onChange={e=>setMcpLabel(e.target.value)} maxLength={60} placeholder="Claude Desktop, Codex, Cursor…" required/>
+            </label>
+            <label>Access profile
+              <select value={mcpProfile} onChange={e=>{setMcpProfile(e.target.value as "read"|"admin");if(e.target.value!=="admin")setMcpAllowDestructive(false);}}>
+                <option value="read">Read-only — inspect server, messages, members, roles, tickets and audit information</option>
+                <option value="admin">Administration — read and perform authorized server operations</option>
+              </select>
+            </label>
+            {mcpProfile==="admin"&&<div className="setting-row">
+              <div><b>Allow irreversible actions</b><p>Allows destructive tools such as delete channel, kick, ban and bulk changes. Without this, previews and non-destructive edits remain available.</p></div>
+              <label className="switch"><input type="checkbox" checked={mcpAllowDestructive} onChange={e=>setMcpAllowDestructive(e.target.checked)}/><span/></label>
+            </div>}
+            <div><button className="primary-button" disabled={busy||!mcpLabel.trim()}>Create MCP connection</button></div>
+          </form>
+
+          {mcpSecret&&<div className="panel-card form-stack">
+            <div className="card-title">
+              <div><span className="admin-kicker">COPY THIS NOW</span><h2>Your new connection token</h2><p>This secret is shown only once. Store it in the AI client's secrets or secure configuration. Anyone holding it can use the permissions granted to this connection.</p></div>
+            </div>
+            <label>Bearer token
+              <textarea readOnly rows={3} value={mcpSecret.token}/>
+            </label>
+            <div className="quick-actions">
+              <button type="button" onClick={()=>void copyMcpValue(mcpSecret.token,"Bearer token")}>Copy token <b>↗</b></button>
+              <button type="button" onClick={()=>void copyMcpValue(mcpSecret.authorization,"Authorization header")}>Copy Authorization header <b>↗</b></button>
+            </div>
+            <label>Example remote MCP configuration
+              <textarea readOnly rows={8} value={JSON.stringify({
+                mcpServers:{
+                  "1964":{
+                    url:mcpSecret.endpoint,
+                    headers:{Authorization:mcpSecret.authorization}
+                  }
+                }
+              },null,2)}/>
+            </label>
+            <div className="quick-actions">
+              <button type="button" onClick={()=>void copyMcpValue(JSON.stringify({mcpServers:{"1964":{url:mcpSecret.endpoint,headers:{Authorization:mcpSecret.authorization}}}},null,2),"MCP configuration")}>Copy MCP configuration <b>↗</b></button>
+              <button type="button" onClick={()=>setMcpSecret(null)}>Hide secret</button>
+            </div>
+          </div>}
+
+          <div className="panel-card">
+            <div className="card-title">
+              <div><span className="admin-kicker">ACCESS CONTROL</span><h2>Active and revoked connections</h2><p>Revoke a key immediately if an AI client is lost, shared or no longer needed.</p></div>
+              <button className="text-button" onClick={()=>void load()}>Refresh</button>
+            </div>
+            <div className="command-list">
+              {mcpConnections.map(connection=><div className="command-row" key={connection.id}>
+                <div>
+                  <b>{connection.label}</b>
+                  <p>{connection.readOnly?"READ ONLY":"ADMIN ACCESS"} · {connection.allowDestructive?"DESTRUCTIVE ACTIONS ENABLED":"DESTRUCTIVE ACTIONS BLOCKED"} · {connection.toolsets.length} tool groups</p>
+                  <p>Created {new Date(connection.createdAt).toLocaleString()} · Last used {connection.lastUsedAt?new Date(connection.lastUsedAt).toLocaleString():"Never"} · Expires {connection.expiresAt?new Date(connection.expiresAt).toLocaleDateString():"Never"}</p>
+                </div>
+                <div className="command-controls">
+                  <b className={connection.revokedAt?"state-off":"state-on"}>{connection.revokedAt?"REVOKED":"ACTIVE"}</b>
+                  {!connection.revokedAt&&<button className="danger-text" disabled={busy} onClick={()=>void revokeMcpConnection(connection.id)}>Revoke</button>}
+                </div>
+              </div>)}
+              {mcpConnections.length===0&&<p className="empty-inline">No MCP connections have been created for this server yet.</p>}
+            </div>
+          </div>
+
+          <div className="panel-card">
+            <div className="card-title"><div><span className="admin-kicker">CAPABILITY CATALOG</span><h2>Tools available to compatible AI clients</h2></div></div>
+            <div className="module-list">
+              {[
+                ["Server discovery","Inspect server information, channels, roles and server statistics"],
+                ["Moderation & members","Inspect members, review audit logs, timeout, kick or ban where enabled"],
+                ["Channels & permissions","Create and edit channels, inspect or update permission overwrites"],
+                ["Roles","Create, update, assign and remove roles"],
+                ["Messages & community","Read and send messages, manage polls, forums, invites and scheduled events"],
+                ["Tickets & customer support","List tickets, read ticket conversations, close or reopen 1964 tickets"]
+              ].map(([name,description])=><div className="module-line" key={name}><span><b>{name}</b><small>{description}</small></span><b className="state-on">AVAILABLE BY PROFILE</b></div>)}
+            </div>
+            <p className="empty-inline">The bot still needs the matching Discord permission for each operation. Member listing and welcome/goodbye automation may require privileged Gateway intents enabled in the Discord Developer Portal and on Render.</p>
+          </div>
         </div>}
       </>}
       <footer className="control-footer"><span>1964 ADMINISTRATION</span><span>Changes are scoped to {guildName}.</span></footer>
