@@ -8,6 +8,7 @@ import {
 } from "@modelcontextprotocol/server";
 
 import { ensureConnected, type McpGuildScope } from "./client.js";
+import { auditLogs, getDb } from "@1964/database";
 import { CONFIRM_TIMEOUT_MS, ConfirmationStop, Confirmations, confirmMode } from "./confirm.js";
 import { formatToolError } from "./errors.js";
 import { getAllDefinitions, getScopedTools, handleTool, hasTool } from "./tools/index.js";
@@ -49,6 +50,18 @@ class DiscordServer extends Server {
     return (request, ctx) =>
       this.confirmations.settle(ctx.mcpReq.signal, () => wrapped(request, ctx));
   }
+}
+
+async function writeMcpAudit(scope: McpGuildScope, toolName: string, args: Record<string, unknown>): Promise<void> {
+  const targetKeys = ["target_user_id", "user_id", "channel_id", "role_id", "ticket_id", "message_id"];
+  const target = targetKeys.map(key => args[key]).find(value => typeof value === "string");
+  await getDb().insert(auditLogs).values({
+    guildId: scope.guildId,
+    actorUserId: `mcp:${scope.connectionId}`,
+    action: `mcp.${toolName}`.slice(0, 100),
+    targetId: typeof target === "string" ? target : null,
+    metadata: { connectionId: scope.connectionId }
+  });
 }
 
 /**
@@ -121,8 +134,15 @@ export function createServer(
         progress: progressReporter(ctx.mcpReq),
         confirm,
       };
-      if (scopedHandler) return await scopedHandler(args, toolContext);
-      return await handleTool(name, args, toolContext);
+      const result = scopedHandler
+        ? await scopedHandler(args, toolContext)
+        : await handleTool(name, args, toolContext);
+      if (scope && definition.annotations?.readOnlyHint !== true && !result.isError) {
+        await writeMcpAudit(scope, name, args).catch(error => {
+          console.error("[mcp] audit log write failed", error instanceof Error ? error.message : "unknown error");
+        });
+      }
+      return result;
     } catch (err: unknown) {
       if (err instanceof ConfirmationStop) return err.result;
       return {

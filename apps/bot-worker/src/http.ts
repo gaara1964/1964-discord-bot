@@ -7,8 +7,11 @@ import type { Server as McpServer } from "@modelcontextprotocol/server";
 import { runWithMcpScope, type McpGuildScope } from "./client.js";
 
 const MCP_PATH = "/mcp";
-const BEARER = /^Bearer +(\\S+) *$/i;
+const BEARER = /^Bearer +(\S+) *$/i;
 const LOCALHOST = ["localhost", "127.0.0.1", "[::1]"];
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX_REQUESTS = 120;
+const connectionRequests = new Map<string, { startedAt: number; count: number }>();
 
 function hostnameOf(raw: string): string | undefined {
   try { return new URL(`http://${raw}`).hostname.toLowerCase(); }
@@ -73,6 +76,24 @@ export async function handleMcpHttpRequest(
         "www-authenticate": 'Bearer error="invalid_token"'
       });
       return true;
+    }
+
+    const now = Date.now();
+    let rate = connectionRequests.get(connection.id);
+    if (!rate || now - rate.startedAt >= RATE_LIMIT_WINDOW_MS) {
+      rate = { startedAt: now, count: 0 };
+      connectionRequests.set(connection.id, rate);
+    }
+    rate.count += 1;
+    if (rate.count > RATE_LIMIT_MAX_REQUESTS) {
+      const retryAfter = Math.max(1, Math.ceil((RATE_LIMIT_WINDOW_MS - (now - rate.startedAt)) / 1000));
+      refuse(res, 429, "Too many requests for this MCP connection. Retry shortly.", { "retry-after": String(retryAfter) });
+      return true;
+    }
+    if (connectionRequests.size > 5_000) {
+      for (const [id, entry] of connectionRequests) {
+        if (now - entry.startedAt > RATE_LIMIT_WINDOW_MS * 2) connectionRequests.delete(id);
+      }
     }
 
     const toolsets = Array.isArray(connection.toolsets)
